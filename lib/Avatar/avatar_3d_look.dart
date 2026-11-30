@@ -22,7 +22,7 @@ class Avatar3dLook {
   /// 'male' or 'female': the folder under assets/avatar3d/.
   final String character;
 
-  /// 'short', 'textured', 'long', or null for no hair.
+  /// One of [hairStyles], or null for no hair.
   final String? hair;
 
   /// 'light', 'tan', 'brown' or 'deep': `assets/avatar3d/<character>/skin_<skin>.jpg`.
@@ -32,16 +32,24 @@ class Avatar3dLook {
   final List<double> hairColor;
   final List<double> topColor;
 
-  static const hairStyles = ['short', 'textured', 'long'];
+  /// 3D hairstyles; the ids match the editor's saved hairstyle ids.
+  static const hairStyles = [
+    'buzz',
+    'short',
+    'curly',
+    'locs',
+    'long',
+    'ponytail',
+  ];
 
-  /// Saved hairstyle id -> nearest 3D hair. Unknown ids fall back to short.
+  /// Saved hairstyle id -> 3D hair. Unknown ids fall back to short.
   static const hairFor = <String, String?>{
-    'buzz': 'short',
+    'buzz': 'buzz',
     'short': 'short',
-    'curly': 'textured',
-    'dreads': 'textured',
+    'curly': 'curly',
+    'dreads': 'locs',
     'long': 'long',
-    'ponytail': 'long',
+    'ponytail': 'ponytail',
     'no_hair': null,
   };
 
@@ -64,16 +72,15 @@ class Avatar3dLook {
       gain: 2,
     ),
     topColor: _linear(
-      PortraitPainter.clothes[a.outfitColor] ?? PortraitPainter.clothes['sage']!,
+      PortraitPainter.clothes[a.outfitColor] ??
+          PortraitPainter.clothes['sage']!,
       gain: 1.25,
     ),
   );
 
   /// Saved options that have no 3D version yet (shown as the nearest look).
   static List<String> missingIn3d(AvatarModel a) => [
-    if (a.hairStyle == 'buzz') 'Buzz cut (shows short hair)',
-    if (a.hairStyle == 'dreads') 'Locs (shows textured hair)',
-    if (a.hairStyle == 'ponytail') 'Ponytail (shows long hair)',
+    if (a.hairStyle == 'dreads') 'Locs (shows braided rows)',
     // No 3D sweater, hoodie or jacket yet: every outfit shows the T-shirt.
     'Outfit "${a.outfit}" (shows a T-shirt)',
     if (a.glasses != 'none') 'Glasses',
@@ -81,7 +88,8 @@ class Avatar3dLook {
     if (a.faceShape != 'oval') 'Face shape',
   ];
 
-  String asset(String part) => 'assets/avatar3d/$character/${character}_$part.glb';
+  String asset(String part) =>
+      'assets/avatar3d/$character/${character}_$part.glb';
   String get skinAsset => 'assets/avatar3d/$character/skin_$skin.jpg';
   String get fallbackAsset => 'assets/avatar3d/$character/fallback.jpg';
 

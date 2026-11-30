@@ -80,17 +80,24 @@ class Avatar3dView extends StatefulWidget {
   State<Avatar3dView> createState() => _Avatar3dViewState();
 }
 
-/// One loaded character: a root holding every part on one skeleton.
+/// One loaded character: a root holding every part, each on its own copy of
+/// the same skeleton and playing the same idle clip.
 class _Character {
-  _Character(this.root, this.parts, this.clips, this.body);
+  _Character(this.key, this.root, this.parts, this.clips, this.body);
+  final String key;
   final Node root;
+
+  /// 'body', 'top', 'pants', 'shoes', plus 'hair_<style>' once loaded.
   final Map<String, Node> parts;
   final List<AnimationClip> clips;
   final Node? body;
+
+  /// Hairs load on first use: six per character would double the load time.
+  final hairs = <String, Future<Node>>{};
 }
 
-/// Parts per character, matching `assets/avatar3d/<character>/<character>_<part>.glb`.
-const _parts = ['body', 'top', 'pants', 'shoes', 'hair_short', 'hair_textured', 'hair_long'];
+/// Always-loaded parts, matching `assets/avatar3d/<character>/<character>_<part>.glb`.
+const _baseParts = ['body', 'top', 'pants', 'shoes'];
 
 /// Skin textures are shared by every view; loaded once per path.
 final _skinTextures = <String, Future<Texture2D>>{};
@@ -156,24 +163,30 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   }
 
   void _fail(Object e, StackTrace? st) {
-    debugPrint('Avatar3dView: 3D unavailable, showing 2D. $e${st == null ? '' : '\n$st'}');
+    debugPrint(
+      'Avatar3dView: 3D unavailable, showing 2D. $e${st == null ? '' : '\n$st'}',
+    );
     _error = e;
+  }
+
+  AnimationClip? _idleClip(Node part) {
+    final idle = part.findAnimationByName('idle');
+    return idle == null ? null : (part.createAnimationClip(idle)..loop = true);
   }
 
   Future<_Character> _loadCharacter(String key) async {
     final root = Node(name: '$key.root');
     final loaded = await Future.wait([
-      for (final p in _parts) loadScene('assets/avatar3d/$key/${key}_$p.glb'),
+      for (final p in _baseParts)
+        loadScene('assets/avatar3d/$key/${key}_$p.glb'),
     ]);
     final parts = <String, Node>{};
-    for (var i = 0; i < _parts.length; i++) {
-      parts[_parts[i]] = loaded[i];
-      root.add(loaded[i]);
-    }
     final clips = <AnimationClip>[];
-    for (final n in loaded) {
-      final idle = n.findAnimationByName('idle');
-      if (idle != null) clips.add(n.createAnimationClip(idle)..loop = true);
+    for (var i = 0; i < _baseParts.length; i++) {
+      parts[_baseParts[i]] = loaded[i];
+      root.add(loaded[i]);
+      final clip = _idleClip(loaded[i]);
+      if (clip != null) clips.add(clip);
     }
     Node? body;
     void visit(Node n) {
@@ -184,10 +197,38 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     }
 
     visit(parts['body']!);
-    return _Character(root, parts, clips, body);
+    return _Character(key, root, parts, clips, body);
   }
 
-  /// Loads (or reuses) the character and skin for [_look], then shows them.
+  /// Loads one hairstyle into [c] (once), in step with the body's idle.
+  Future<void> _loadHair(_Character c, String style) async {
+    final hair = await (c.hairs[style] ??= () async {
+      final node = await loadScene(
+        'assets/avatar3d/${c.key}/${c.key}_hair_$style.glb',
+      );
+      for (final n in node.meshNodes) {
+        for (final p in n.mesh!.primitives) {
+          // Hair sits a few millimetres off the scalp; on phones the depth
+          // buffer can let the scalp win and show bald patches. Two depth
+          // layers toward the camera settle the tie in the hair's favour.
+          p.material.depthLayer = 2;
+        }
+      }
+      return node;
+    }());
+    if (c.parts.containsKey('hair_$style')) return;
+    c.parts['hair_$style'] = hair;
+    c.root.add(hair);
+    final clip = _idleClip(hair);
+    if (clip != null) {
+      final lead = c.clips.isEmpty ? null : c.clips.first;
+      clip.seek(lead?.playbackTime ?? 0);
+      if (lead?.playing ?? false) clip.play();
+      c.clips.add(clip);
+    }
+  }
+
+  /// Loads (or reuses) the character, hair and skin for [_look], then shows them.
   Future<void> _load() async {
     final look = _look;
     final watch = Stopwatch()..start();
@@ -195,6 +236,8 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       final character = await (_characters[look.character] ??= _loadCharacter(
         look.character,
       ));
+      final hair = look.hair;
+      if (hair != null) await _loadHair(character, hair);
       final skin = await (_skinTextures[look.skinAsset] ??= Texture2D.fromAsset(
         look.skinAsset,
       ));
@@ -219,7 +262,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       if (kDebugMode) {
         debugPrint(
           'Avatar3dView ${widget.framing.name} ready: ${look.character} '
-          'in ${watch.elapsedMilliseconds} ms',
+          'hair ${look.hair} in ${watch.elapsedMilliseconds} ms',
         );
       }
       setState(() {});
@@ -253,17 +296,18 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     final c = _shown;
     if (c == null) return;
     for (final h in Avatar3dLook.hairStyles) {
-      c.parts['hair_$h']!.visible = _look.hair == h;
+      c.parts['hair_$h']?.visible = _look.hair == h;
     }
-    final hair = _look.hair;
-    if (hair != null) _tint(c.parts['hair_$hair']!, _look.hairColor);
+    final hair = c.parts['hair_${_look.hair}'];
+    if (hair != null) _tint(hair, _look.hairColor);
     _tint(c.parts['top']!, _look.topColor);
     final skin = _skin;
     final body = c.body;
     if (skin != null && body != null && _skinPath == _look.skinAsset) {
       for (final p in body.mesh!.primitives) {
         final m = p.material;
-        if (m is PhysicallyBasedMaterial && !identical(m.baseColorTexture, skin)) {
+        if (m is PhysicallyBasedMaterial &&
+            !identical(m.baseColorTexture, skin)) {
           m.baseColorTexture = skin;
         }
       }
@@ -276,7 +320,10 @@ class _Avatar3dViewState extends State<Avatar3dView> {
         final m = p.material;
         if (m is! PhysicallyBasedMaterial) continue;
         final f = m.baseColorFactor;
-        if (f.x != rgba[0] || f.y != rgba[1] || f.z != rgba[2] || f.w != rgba[3]) {
+        if (f.x != rgba[0] ||
+            f.y != rgba[1] ||
+            f.z != rgba[2] ||
+            f.w != rgba[3]) {
           m.baseColorFactor = vm.Vector4(rgba[0], rgba[1], rgba[2], rgba[3]);
         }
       }

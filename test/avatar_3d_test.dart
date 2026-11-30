@@ -17,7 +17,7 @@ void main() {
       final look = Avatar3dLook.of(AvatarModel.fromMap(null));
       expect(look.character, 'male');
       expect(look.skin, 'light');
-      expect(look.hair, 'textured'); // default style "dreads" (Locs)
+      expect(look.hair, 'locs'); // default style "dreads" (Locs)
       expect(look.skinAsset, 'assets/avatar3d/male/skin_light.jpg');
     });
 
@@ -37,14 +37,16 @@ void main() {
       final look = Avatar3dLook.of(model);
       expect(look.character, 'female');
       expect(look.skin, 'deep');
-      expect(look.hair, 'long');
-      expect(look.asset('hair_long'), 'assets/avatar3d/female/female_hair_long.glb');
+      expect(look.hair, 'ponytail');
+      expect(
+        look.asset('hair_ponytail'),
+        'assets/avatar3d/female/female_hair_ponytail.glb',
+      );
       // The save itself is untouched: same keys and values round-trip.
       expect(model.toMap(), saved);
       expect(
         Avatar3dLook.missingIn3d(model),
         containsAll([
-          'Ponytail (shows long hair)',
           'Outfit "hoodie" (shows a T-shirt)',
           'Glasses',
           'Face shape',
@@ -69,10 +71,12 @@ void main() {
 
     test('every skin tone, hair colour and fabric has a 3D value', () {
       for (final skin in ['light', 'tan', 'brown', 'dark']) {
-        expect(
-          ['light', 'tan', 'brown', 'deep'],
-          contains(Avatar3dLook.of(AvatarModel(skinTone: skin)).skin),
-        );
+        expect([
+          'light',
+          'tan',
+          'brown',
+          'deep',
+        ], contains(Avatar3dLook.of(AvatarModel(skinTone: skin)).skin));
       }
       for (final c in AvatarWidget.hairColors.keys) {
         final rgba = Avatar3dLook.of(AvatarModel(hairColor: c)).hairColor;
