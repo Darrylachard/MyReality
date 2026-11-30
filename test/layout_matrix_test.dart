@@ -3,12 +3,14 @@
 // Renders every active screen (onboarding, active Home, ended Home, Shop,
 // Account, work form, avatar editor) plus every dialog and sheet (about,
 // timeline, absence reason, daily recap, purchase confirmation, pay statement,
-// savings transfer) across small phones, common phones,
+// savings transfer, backup restore and its confirmation, and the load-error
+// screen) across small phones, common phones,
 // landscape, enlarged text and reduced motion. A RenderFlex overflow or any
 // other layout exception fails the test and names the screen and setting.
 //
 // Uses an in-memory Hive box and fixed clocks only. It never opens the real
 // account box on disk and never touches the device clock.
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -342,6 +344,79 @@ void main() {
     matching: find.byType(Scrollable),
   );
 
+  /// Opens the restore dialog (empty, with its error, then pasted) and the
+  /// confirmation preview, then cancels. Nothing is written. Expects the
+  /// "Restore from backup" button to be on screen or in the page list.
+  Future<List<String>> checkRestore(
+    WidgetTester tester,
+    _Case c,
+    String label,
+    Map<String, dynamic> backup,
+    void Function(String) check, {
+    bool onErrorScreen = false,
+  }) async {
+    final failures = <String>[];
+    Future<void> scrollIn(String where) async {
+      final s = inside(AlertDialog);
+      if (s.evaluate().isEmpty) return;
+      await scrollThrough(tester, check, where, scrollable: s.first);
+    }
+
+    final open = find.text('Restore from backup');
+    if (!onErrorScreen) {
+      // The Account list ends with the backup buttons, below up to 30
+      // transactions, so scroll to it rather than using [reveal]'s budget.
+      await tester.scrollUntilVisible(
+        open,
+        300,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 300,
+      );
+    }
+    await tester.ensureVisible(open.first);
+    await tester.pumpAndSettle();
+    await tester.tap(open.first);
+    await tester.pumpAndSettle();
+    check('$label restore dialog');
+    await tester.tap(find.text('Check backup'));
+    await tester.pumpAndSettle();
+    check('$label restore dialog (error shown)');
+    if (find.text('Paste your backup text first.').evaluate().isEmpty) {
+      failures.add('$label restore — $c: empty-paste error did not show');
+    }
+    await scrollIn('$label restore dialog');
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      const JsonEncoder.withIndent('  ').convert(backup),
+    );
+    await tester.pumpAndSettle();
+    check('$label restore dialog (pasted)');
+    final checkButton = find.text('Check backup');
+    await tester.ensureVisible(checkButton);
+    await tester.pumpAndSettle();
+    await tester.tap(checkButton);
+    await tester.pumpAndSettle();
+    if (find.text('Replace current Story?').evaluate().isEmpty) {
+      failures.add('$label restore — $c: confirmation did not open');
+      return failures;
+    }
+    check('$label restore confirmation');
+    await scrollIn('$label restore confirmation');
+    final cancel = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Cancel'),
+    );
+    await tester.ensureVisible(cancel);
+    await tester.pumpAndSettle();
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    check('$label after restore cancelled');
+    return failures;
+  }
+
   /// Opens every dialog and sheet reachable from [story] and checks each one,
   /// scrolled through. Nothing is bought; the only save is one work entry in
   /// the in-memory box (needed to reach the daily recap).
@@ -493,6 +568,8 @@ void main() {
       await closeTop(find.byType(AlertDialog));
     }
 
+    failures.addAll(await checkRestore(tester, c, label, story, check));
+
     await tester.pumpWidget(const SizedBox());
     return failures;
   }
@@ -525,6 +602,55 @@ void main() {
           DateTime(2026, 11, 9),
           active: false,
         ),
+      );
+    }
+    expect(failures, isEmpty, reason: failures.join('\n'));
+  });
+
+  testWidgets('load-error screen and its restore dialogs lay out', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final backup = _activeStory();
+    final failures = <String>[];
+    for (final c in _cases) {
+      final box = Hive.box<dynamic>('account');
+      await box.clear();
+      await box.put(StoryRepository.key, {'version': 999, 'note': 'Keep me'});
+      failures.addAll(
+        await pumpCase(
+          tester,
+          c,
+          PrototypePage(now: () => DateTime(2026, 11, 9)),
+          'Load error',
+        ),
+      );
+      void check(String where) {
+        final error = tester.takeException();
+        if (error != null) {
+          failures.add('$where — $c: ${error.toString().split('\n').first}');
+        }
+      }
+
+      if (find.textContaining('could not be loaded').evaluate().isEmpty) {
+        failures.add('Load error — $c: error screen did not show');
+      }
+      failures.addAll(
+        await checkRestore(
+          tester,
+          c,
+          'Load error',
+          backup,
+          check,
+          onErrorScreen: true,
+        ),
+      );
+      await tester.pumpWidget(const SizedBox());
+      expect(
+        box.get(StoryRepository.key),
+        {'version': 999, 'note': 'Keep me'},
+        reason: 'Cancelling a restore must not write',
       );
     }
     expect(failures, isEmpty, reason: failures.join('\n'));

@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../Avatar/avatar_creation_page.dart';
 import '../Avatar/avatar_model.dart';
 import '../Avatar/avatar_widget.dart';
+import 'backup_restore.dart';
 import 'story_repository.dart';
 import 'story_state.dart';
 import 'pay_statement_sheet.dart';
@@ -185,9 +186,20 @@ class _PrototypePageState extends State<PrototypePage>
       body: SafeArea(
         child: loadError != null
             ? Center(
-                child: Padding(
+                child: SingleChildScrollView(
                   padding: const EdgeInsets.all(24),
-                  child: Text(loadError!),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(loadError!),
+                      const SizedBox(height: 16),
+                      FilledButton.tonalIcon(
+                        onPressed: busy ? null : _restore,
+                        icon: const Icon(Icons.settings_backup_restore),
+                        label: const Text('Restore from backup'),
+                      ),
+                    ],
+                  ),
                 ),
               )
             : repository == null
@@ -632,10 +644,20 @@ class _PrototypePageState extends State<PrototypePage>
         if (data.legacyStatement != null)
           line('Legacy gross statement', dollars(data.legacyStatement!)),
       ]),
-    TextButton.icon(
-      onPressed: _export,
-      icon: const Icon(Icons.copy),
-      label: const Text('Copy backup'),
+    Wrap(
+      spacing: 8,
+      children: [
+        TextButton.icon(
+          onPressed: _export,
+          icon: const Icon(Icons.copy),
+          label: const Text('Copy backup'),
+        ),
+        TextButton.icon(
+          onPressed: busy ? null : _restore,
+          icon: const Icon(Icons.settings_backup_restore),
+          label: const Text('Restore from backup'),
+        ),
+      ],
     ),
   ]);
 
@@ -821,6 +843,58 @@ class _PrototypePageState extends State<PrototypePage>
         ),
       );
     }
+  }
+
+  /// Paste → validate → preview → confirm → one write + flush. Also offered
+  /// on the load-error screen, where the unreadable save is kept raw.
+  Future<void> _restore() async {
+    final backup = await showDialog<StoryState>(
+      context: context,
+      builder: (_) => RestoreBackupDialog(now: now),
+    );
+    if (backup == null || !mounted) return;
+    final unreadable = loadError != null || repository == null;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) =>
+          RestoreConfirmDialog(backup: backup, unreadableSave: unreadable),
+    );
+    if (confirmed != true || !mounted || busy) return;
+    setState(() => busy = true);
+    var restored = false;
+    try {
+      final at = now;
+      if (unreadable) {
+        final box = Hive.box<dynamic>('account');
+        await StoryRepository.writeRestore(box, at, backup);
+        restored = true;
+        repository = StoryRepository(box);
+        loadError = null;
+      } else {
+        await repository!.restore(at, backup);
+        restored = true;
+      }
+    } catch (_) {
+      // Failure copy only; raw errors are never shown.
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          reaction = AvatarReaction.neutral;
+          reactionCaption = null;
+        });
+      }
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          restored
+              ? 'Backup restored.'
+              : 'Not restored. Your current save is unchanged.',
+        ),
+      ),
+    );
   }
 
   void _about() => showDialog<void>(
@@ -1086,4 +1160,149 @@ class _TransferDialogState extends State<TransferDialog> {
       ),
     ],
   );
+}
+
+class RestoreBackupDialog extends StatefulWidget {
+  const RestoreBackupDialog({super.key, required this.now});
+  final DateTime now;
+  @override
+  State<RestoreBackupDialog> createState() => _RestoreBackupDialogState();
+}
+
+class _RestoreBackupDialogState extends State<RestoreBackupDialog> {
+  final text = TextEditingController();
+  String? error;
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _paste() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted || data?.text == null) return;
+    setState(() {
+      text.text = data!.text!;
+      error = null;
+    });
+  }
+
+  void _check() {
+    try {
+      Navigator.pop(context, parseBackup(text.text, widget.now));
+    } on BackupException catch (e) {
+      setState(() => error = e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: const Text('Restore from backup'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Paste the text from Copy backup.'),
+        const SizedBox(height: 12),
+        TextField(
+          controller: text,
+          minLines: 3,
+          maxLines: 6,
+          keyboardType: TextInputType.multiline,
+          style: Theme.of(context).textTheme.bodySmall,
+          decoration: InputDecoration(
+            labelText: 'Backup text',
+            errorText: error,
+            errorMaxLines: 4,
+          ),
+          onChanged: (_) {
+            if (error != null) setState(() => error = null);
+          },
+        ),
+        const SizedBox(height: 4),
+        TextButton.icon(
+          onPressed: _paste,
+          icon: const Icon(Icons.content_paste),
+          label: const Text('Paste'),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(onPressed: _check, child: const Text('Check backup')),
+    ],
+  );
+}
+
+class RestoreConfirmDialog extends StatelessWidget {
+  const RestoreConfirmDialog({
+    super.key,
+    required this.backup,
+    this.unreadableSave = false,
+  });
+  final StoryState backup;
+  final bool unreadableSave;
+
+  Widget _row(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Text(label)),
+        const SizedBox(width: 12),
+        Flexible(
+          flex: 2,
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final full = DateFormat('MMM d, y');
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Replace current Story?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _row('Story', backup.title),
+          _row(
+            'Dates',
+            backup.started
+                ? '${full.format(backup.startDate)} – ${full.format(backup.lastDate)}'
+                : 'Not started',
+          ),
+          _row('Days recorded', '${backup.work.length}'),
+          _row('Savings', dollars(backup.savings)),
+          const SizedBox(height: 12),
+          Text(
+            unreadableSave
+                ? 'The unreadable save is kept as a copy on this device.'
+                : 'Your current save is kept as a copy on this device.',
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Replace'),
+        ),
+      ],
+    );
+  }
 }
