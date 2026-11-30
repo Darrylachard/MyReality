@@ -111,10 +111,19 @@ flutter:
     - assets/bg/office.png
     - assets/bg/shop.png
     - assets/bg/home.png
-    # 3D avatar: skin textures and loading images. The .glb models are
-    # converted by hook/build.dart into flutter_scene_generated/.
-    - assets/avatar3d/male/
-    - assets/avatar3d/female/
+    # 3D avatar: skin textures and loading images only. The .glb models are
+    # converted by hook/build.dart into flutter_scene_generated/ and must
+    # not be listed here (that would ship every model twice).
+    - assets/avatar3d/male/fallback.jpg
+    - assets/avatar3d/male/skin_light.jpg
+    - assets/avatar3d/male/skin_tan.jpg
+    - assets/avatar3d/male/skin_brown.jpg
+    - assets/avatar3d/male/skin_deep.jpg
+    - assets/avatar3d/female/fallback.jpg
+    - assets/avatar3d/female/skin_light.jpg
+    - assets/avatar3d/female/skin_tan.jpg
+    - assets/avatar3d/female/skin_brown.jpg
+    - assets/avatar3d/female/skin_deep.jpg
     - flutter_scene_generated/
     - path: flutter_scene_generated/metal_ios/
       platforms:

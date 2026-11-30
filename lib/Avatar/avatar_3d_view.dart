@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_scene/scene.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vector_math/vector_math.dart' as vm;
@@ -259,7 +259,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       _skinPath = look.skinAsset;
       _applyLook();
       _applyMotion();
-      if (kDebugMode) {
+      if (!kReleaseMode) {
         debugPrint(
           'Avatar3dView ${widget.framing.name} ready: ${look.character} '
           'hair ${look.hair} in ${watch.elapsedMilliseconds} ms',
@@ -335,7 +335,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
 
   void _tick(Duration elapsed, double dt) {
     _time += dt;
-    if (kDebugMode) {
+    if (!kReleaseMode) {
       _frames++;
       _fpsWindow += dt;
       if (_fpsWindow >= 5) {
