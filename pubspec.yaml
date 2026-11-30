@@ -39,6 +39,10 @@ dependencies:
 
 
   material_ui: ^1.1.0
+  # 3D avatar. Pre-1.0, so pinned exactly.
+  flutter_scene: 0.24.6
+  vector_math: ^2.4.4
+  hooks: ^2.2.0
   intl: ^0.20.2
   hive: ^2.2.3
   hive_flutter: ^1.1.0
@@ -107,6 +111,25 @@ flutter:
     - assets/bg/office.png
     - assets/bg/shop.png
     - assets/bg/home.png
+    # 3D avatar: skin textures and loading images. The .glb models are
+    # converted by hook/build.dart into flutter_scene_generated/.
+    - assets/avatar3d/male/
+    - assets/avatar3d/female/
+    - flutter_scene_generated/
+    - path: flutter_scene_generated/metal_ios/
+      platforms:
+        - ios
+    - path: flutter_scene_generated/metal_desktop/
+      platforms:
+        - macos
+    - path: flutter_scene_generated/opengl_es_vulkan/
+      platforms:
+        - android
+        - linux
+        - windows
+    - path: flutter_scene_generated/opengl_es/
+      platforms:
+        - web
 
   # To add assets to your application, add an assets section, like this:
   # assets:

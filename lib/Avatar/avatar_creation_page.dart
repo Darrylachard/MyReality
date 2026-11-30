@@ -1,5 +1,6 @@
 import '../design/reality_theme.dart';
 import 'package:material_ui/material_ui.dart';
+import 'avatar_3d_view.dart';
 import 'avatar_model.dart';
 import 'avatar_widget.dart';
 import 'portrait_painter.dart';
@@ -158,20 +159,36 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
     child: Stack(
       alignment: Alignment.center,
       children: [
-        Positioned(
-          bottom: 30,
-          child: Container(
-            width: 100,
-            height: 14,
-            decoration: BoxDecoration(
-              color: ink.withValues(alpha: .12),
-              borderRadius: BorderRadius.circular(100),
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, box) => Avatar3dView(
+              avatar: avatar,
+              width: box.maxWidth,
+              height: box.maxHeight,
+              draggable: true,
+              // The 2D portrait, exactly as before 3D, with its floor shadow.
+              fallback: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Positioned(
+                    bottom: 30,
+                    child: Container(
+                      width: 100,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: ink.withValues(alpha: .12),
+                        borderRadius: BorderRadius.circular(100),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 20, bottom: 24),
+                    child: AvatarWidget(avatar: avatar, size: height / 1.35),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 20, bottom: 24),
-          child: AvatarWidget(avatar: avatar, size: height / 1.35),
         ),
       ],
     ),

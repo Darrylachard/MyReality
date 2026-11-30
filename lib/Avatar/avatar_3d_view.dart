@@ -1,0 +1,408 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter_scene/scene.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:vector_math/vector_math.dart' as vm;
+
+import 'avatar_3d_look.dart';
+import 'avatar_model.dart';
+import 'avatar_widget.dart';
+
+/// How much of the character the camera shows.
+enum Avatar3dFraming {
+  /// Head to feet (the editor).
+  fullBody,
+
+  /// Head and shoulders (small spots such as Home).
+  bust,
+}
+
+/// The user's character in 3D (flutter_scene), styled from [avatar].
+///
+/// Any 3D failure (no Flutter GPU, a model that won't load, an engine error)
+/// shows the 2D [AvatarWidget] instead: never a blank box, never a crash.
+/// With reduced motion (MediaQuery.disableAnimations) the character holds a
+/// still pose and never turns by itself.
+class Avatar3dView extends StatefulWidget {
+  const Avatar3dView({
+    super.key,
+    required this.avatar,
+    required this.width,
+    required this.height,
+    this.framing = Avatar3dFraming.fullBody,
+    this.draggable = false,
+    this.idleTurn = false,
+    this.maxFrameRate,
+    this.fallback,
+  });
+
+  final AvatarModel avatar;
+  final double width;
+  final double height;
+  final Avatar3dFraming framing;
+
+  /// Horizontal drag turns the character (the editor).
+  final bool draggable;
+
+  /// Slow left-right turn while idle (Home). Off with reduced motion.
+  final bool idleTurn;
+
+  /// Frame cap; small views use 30 to save battery.
+  final double? maxFrameRate;
+
+  /// Shown when 3D is unavailable. Defaults to a still 2D [AvatarWidget].
+  final Widget? fallback;
+
+  /// Whether the idle clip plays (breathing, weight shift). Off with reduced
+  /// motion: the character then holds the first frame of the idle pose.
+  static bool playsIdle({required bool reducedMotion}) => !reducedMotion;
+
+  /// Character turn in radians at [seconds]: the user's drag, plus a slow
+  /// +-16 degree sway every 12 s when [idleTurn] is on and motion is allowed.
+  static double yawAt({
+    required double seconds,
+    required double dragYaw,
+    required bool idleTurn,
+    required bool reducedMotion,
+  }) =>
+      dragYaw +
+      (idleTurn && !reducedMotion
+          ? 0.28 * math.sin(seconds * 2 * math.pi / 12)
+          : 0);
+
+  /// Tests and the preview tools set this to force the 2D fallback.
+  @visibleForTesting
+  static bool debugDisable3d = false;
+
+  @override
+  State<Avatar3dView> createState() => _Avatar3dViewState();
+}
+
+/// One loaded character: a root holding every part on one skeleton.
+class _Character {
+  _Character(this.root, this.parts, this.clips, this.body);
+  final Node root;
+  final Map<String, Node> parts;
+  final List<AnimationClip> clips;
+  final Node? body;
+}
+
+/// Parts per character, matching `assets/avatar3d/<character>/<character>_<part>.glb`.
+const _parts = ['body', 'top', 'pants', 'shoes', 'hair_short', 'hair_textured', 'hair_long'];
+
+/// Skin textures are shared by every view; loaded once per path.
+final _skinTextures = <String, Future<Texture2D>>{};
+
+class _Avatar3dViewState extends State<Avatar3dView> {
+  Scene? _scene;
+  Object? _error;
+  final _characters = <String, Future<_Character>>{};
+  _Character? _shown;
+  String? _shownKey;
+  Texture2D? _skin;
+  String? _skinPath;
+  double _dragYaw = 0;
+  double _time = 0;
+  late Avatar3dLook _look = Avatar3dLook.of(widget.avatar);
+
+  bool get _reduced => MediaQuery.disableAnimationsOf(context);
+
+  @override
+  void initState() {
+    super.initState();
+    if (Avatar3dView.debugDisable3d) {
+      _error = 'disabled';
+      return;
+    }
+    try {
+      // Throws at once when Flutter GPU is unavailable (old devices, tests).
+      _scene = Scene();
+      _scene!.directionalLight = DirectionalLight(
+        direction: vm.Vector3(0.4, -0.7, 0.6),
+        color: vm.Vector3(1.0, 0.96, 0.92),
+        intensity: 2.2,
+      );
+    } catch (e) {
+      _fail(e, null);
+      return;
+    }
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(Avatar3dView old) {
+    super.didUpdateWidget(old);
+    final look = Avatar3dLook.of(widget.avatar);
+    if (look != _look) {
+      _look = look;
+      if (_scene != null && _error == null) unawaited(_load());
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _applyMotion();
+  }
+
+  @override
+  void dispose() {
+    try {
+      _scene?.dispose();
+    } catch (_) {}
+    super.dispose();
+  }
+
+  void _fail(Object e, StackTrace? st) {
+    debugPrint('Avatar3dView: 3D unavailable, showing 2D. $e${st == null ? '' : '\n$st'}');
+    _error = e;
+  }
+
+  Future<_Character> _loadCharacter(String key) async {
+    final root = Node(name: '$key.root');
+    final loaded = await Future.wait([
+      for (final p in _parts) loadScene('assets/avatar3d/$key/${key}_$p.glb'),
+    ]);
+    final parts = <String, Node>{};
+    for (var i = 0; i < _parts.length; i++) {
+      parts[_parts[i]] = loaded[i];
+      root.add(loaded[i]);
+    }
+    final clips = <AnimationClip>[];
+    for (final n in loaded) {
+      final idle = n.findAnimationByName('idle');
+      if (idle != null) clips.add(n.createAnimationClip(idle)..loop = true);
+    }
+    Node? body;
+    void visit(Node n) {
+      if (n.name.endsWith('.body') && n.mesh != null) body = n;
+      for (final c in n.children) {
+        visit(c);
+      }
+    }
+
+    visit(parts['body']!);
+    return _Character(root, parts, clips, body);
+  }
+
+  /// Loads (or reuses) the character and skin for [_look], then shows them.
+  Future<void> _load() async {
+    final look = _look;
+    final watch = Stopwatch()..start();
+    try {
+      final character = await (_characters[look.character] ??= _loadCharacter(
+        look.character,
+      ));
+      final skin = await (_skinTextures[look.skinAsset] ??= Texture2D.fromAsset(
+        look.skinAsset,
+      ));
+      if (!mounted || look != _look) return;
+      final scene = _scene!;
+      if (_shownKey != look.character) {
+        final old = _shown;
+        if (old != null && scene.root.children.contains(old.root)) {
+          scene.remove(old.root);
+        }
+        scene.add(character.root);
+        for (final clip in character.clips) {
+          clip.seek(0);
+        }
+        _shown = character;
+        _shownKey = look.character;
+      }
+      _skin = skin;
+      _skinPath = look.skinAsset;
+      _applyLook();
+      _applyMotion();
+      if (kDebugMode) {
+        debugPrint(
+          'Avatar3dView ${widget.framing.name} ready: ${look.character} '
+          'in ${watch.elapsedMilliseconds} ms',
+        );
+      }
+      setState(() {});
+    } catch (e, st) {
+      _characters.remove(look.character);
+      _skinTextures.remove(look.skinAsset);
+      if (!mounted) return;
+      setState(() => _fail(e, st));
+    }
+  }
+
+  void _applyMotion() {
+    final c = _shown;
+    if (c == null) return;
+    final play = Avatar3dView.playsIdle(reducedMotion: _reduced);
+    for (final clip in c.clips) {
+      if (!play) {
+        // Paused clips still pose the skeleton at their current time.
+        clip.seek(0);
+        clip.pause();
+      } else {
+        clip.play();
+      }
+    }
+  }
+
+  /// Materials are shared between every view of the same model (the engine
+  /// caches loaded templates), so each view re-applies its own look before
+  /// it draws. Values are only written when they differ.
+  void _applyLook() {
+    final c = _shown;
+    if (c == null) return;
+    for (final h in Avatar3dLook.hairStyles) {
+      c.parts['hair_$h']!.visible = _look.hair == h;
+    }
+    final hair = _look.hair;
+    if (hair != null) _tint(c.parts['hair_$hair']!, _look.hairColor);
+    _tint(c.parts['top']!, _look.topColor);
+    final skin = _skin;
+    final body = c.body;
+    if (skin != null && body != null && _skinPath == _look.skinAsset) {
+      for (final p in body.mesh!.primitives) {
+        final m = p.material;
+        if (m is PhysicallyBasedMaterial && !identical(m.baseColorTexture, skin)) {
+          m.baseColorTexture = skin;
+        }
+      }
+    }
+  }
+
+  void _tint(Node part, List<double> rgba) {
+    for (final n in part.meshNodes) {
+      for (final p in n.mesh!.primitives) {
+        final m = p.material;
+        if (m is! PhysicallyBasedMaterial) continue;
+        final f = m.baseColorFactor;
+        if (f.x != rgba[0] || f.y != rgba[1] || f.z != rgba[2] || f.w != rgba[3]) {
+          m.baseColorFactor = vm.Vector4(rgba[0], rgba[1], rgba[2], rgba[3]);
+        }
+      }
+    }
+  }
+
+  int _frames = 0;
+  double _fpsWindow = 0;
+
+  void _tick(Duration elapsed, double dt) {
+    _time += dt;
+    if (kDebugMode) {
+      _frames++;
+      _fpsWindow += dt;
+      if (_fpsWindow >= 5) {
+        debugPrint(
+          'Avatar3dView ${widget.framing.name} fps '
+          '${(_frames / _fpsWindow).toStringAsFixed(1)}',
+        );
+        _frames = 0;
+        _fpsWindow = 0;
+      }
+    }
+    _applyLook();
+    final c = _shown;
+    if (c == null) return;
+    final yaw = Avatar3dView.yawAt(
+      seconds: _time,
+      dragYaw: _dragYaw,
+      idleTurn: widget.idleTurn,
+      reducedMotion: _reduced,
+    );
+    c.root.rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), yaw);
+  }
+
+  /// Approximate eye-line height of each generated character, in metres.
+  double get _eyeY => _look.character == 'male' ? 1.66 : 1.53;
+
+  Camera get _camera => switch (widget.framing) {
+    Avatar3dFraming.fullBody => PerspectiveCamera(
+      position: vm.Vector3(0, 1.0, -4.6),
+      target: vm.Vector3(0, 0.9, 0),
+      fovRadiansY: 28 * math.pi / 180,
+    ),
+    Avatar3dFraming.bust => PerspectiveCamera(
+      position: vm.Vector3(0, _eyeY + 0.02, -1.55),
+      target: vm.Vector3(0, _eyeY - 0.07, 0),
+      fovRadiansY: 24 * math.pi / 180,
+    ),
+  };
+
+  Widget _fallback2d() {
+    final custom = widget.fallback;
+    if (custom != null) return custom;
+    final size = math.min(widget.width, widget.height / 1.2);
+    return Center(
+      child: AvatarWidget(avatar: widget.avatar, size: size),
+    );
+  }
+
+  /// A still render of the 3D character while the models load (a second or
+  /// two on a mid-range phone), so the spot is never empty.
+  Widget _loadingImage() {
+    Widget image = Image.asset(
+      _look.fallbackAsset,
+      fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+    if (widget.framing == Avatar3dFraming.bust) {
+      // Zoom the full-body render to head and shoulders.
+      image = ClipRect(
+        child: Transform.scale(
+          scale: 3.2,
+          alignment: const Alignment(0, -0.93),
+          child: image,
+        ),
+      );
+    }
+    return Opacity(opacity: .7, child: image);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget child;
+    final scene = _scene;
+    if (_error != null || scene == null) {
+      // AvatarWidget carries its own "Your character" semantics.
+      return SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: _fallback2d(),
+      );
+    } else if (_shown == null) {
+      child = _loadingImage();
+    } else {
+      Widget view = SceneView(
+        scene,
+        camera: _camera,
+        maxFrameRate: widget.maxFrameRate,
+        onTick: _tick,
+        // Covers the engine's first shader load too.
+        loadingBuilder: (context, _) => _loadingImage(),
+        errorBuilder: (context, e, retry) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _error == null) setState(() => _fail(e, null));
+          });
+          return _fallback2d();
+        },
+      );
+      if (widget.draggable) {
+        view = GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: (d) => _dragYaw += d.delta.dx * 0.012,
+          child: view,
+        );
+      }
+      child = view;
+    }
+    return Semantics(
+      label: 'Your character',
+      image: true,
+      child: SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: ExcludeSemantics(child: child),
+      ),
+    );
+  }
+}

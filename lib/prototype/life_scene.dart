@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
+import '../Avatar/avatar_3d_view.dart';
 import '../Avatar/avatar_model.dart';
 import '../Avatar/avatar_widget.dart';
 
@@ -32,10 +33,14 @@ class LifeScene extends StatelessWidget {
               children: [
                 InkWell(
                   onTap: onEdit,
-                  child: SizedBox(
+                  child: Avatar3dView(
+                    avatar: avatar,
                     width: 64,
                     height: 80,
-                    child: AvatarWidget(
+                    framing: Avatar3dFraming.bust,
+                    idleTurn: true,
+                    maxFrameRate: 30,
+                    fallback: AvatarWidget(
                       avatar: avatar,
                       size: 64,
                       animate: true,
