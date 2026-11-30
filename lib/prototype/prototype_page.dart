@@ -9,6 +9,7 @@ import '../Avatar/avatar_creation_page.dart';
 import '../Avatar/avatar_model.dart';
 import '../Avatar/avatar_widget.dart';
 import 'backup_restore.dart';
+import 'credits_page.dart';
 import 'story_repository.dart';
 import 'story_state.dart';
 import 'pay_statement_sheet.dart';
@@ -656,6 +657,14 @@ class _PrototypePageState extends State<PrototypePage>
           onPressed: busy ? null : _restore,
           icon: const Icon(Icons.settings_backup_restore),
           label: const Text('Restore from backup'),
+        ),
+        TextButton.icon(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const CreditsPage()),
+          ),
+          icon: const Icon(Icons.favorite_border),
+          label: const Text('Credits'),
         ),
       ],
     ),
