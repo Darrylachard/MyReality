@@ -1,5 +1,5 @@
 import '../design/reality_theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'story_state.dart';
 
 /// A read-only presentation of settled payroll; never recalculates past taxes.

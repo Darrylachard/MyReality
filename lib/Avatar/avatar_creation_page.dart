@@ -1,5 +1,5 @@
 import '../design/reality_theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'avatar_model.dart';
 import 'avatar_widget.dart';
 import 'portrait_painter.dart';

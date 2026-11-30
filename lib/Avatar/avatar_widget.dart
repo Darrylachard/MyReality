@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'portrait_painter.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'avatar_model.dart';
 
 enum AvatarReaction {
@@ -49,7 +49,7 @@ class _AvatarWidgetState extends State<AvatarWidget>
   bool reduced = false;
   bool celebrating = false;
   bool initialized = false;
-  bool get canMove => !reduced && active && TickerMode.of(context);
+  bool get canMove => !reduced && active && TickerMode.valuesOf(context).enabled;
   @override
   void initState() {
     super.initState();
