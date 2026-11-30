@@ -28,6 +28,50 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
     'honey': 'Honey',
     'silver': 'Silver',
   };
+  static const fabricNames = {
+    'sage': 'Sage',
+    'navy': 'Navy',
+    'clay': 'Clay',
+    'cream': 'Cream',
+  };
+  static const hairStyles = {
+    'buzz': 'Buzz cut',
+    'short': 'Side swept',
+    'curly': 'Curls',
+    'dreads': 'Locs',
+    'long': 'Long',
+    'ponytail': 'Ponytail',
+    'no_hair': 'Clean shave',
+  };
+  static const _hairLabelStyle = TextStyle(
+    fontWeight: FontWeight.w600,
+    color: ink,
+  );
+
+  /// One width for every hairstyle tile: 96 by default, wider when the
+  /// longest single word (plus the check icon and padding) would not fit at
+  /// the current text size, so labels only ever wrap between words. Capped
+  /// at the available width.
+  double _hairTileWidth(BuildContext context, double maxWidth) {
+    final style = Theme.of(
+      context,
+    ).textTheme.bodyMedium!.merge(_hairLabelStyle);
+    final scaler = MediaQuery.textScalerOf(context);
+    var widest = 0.0;
+    for (final word in hairStyles.values.expand((l) => l.split(' '))) {
+      final painter = TextPainter(
+        text: TextSpan(text: word, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > widest) widest = painter.width;
+      painter.dispose();
+    }
+    // 16 label padding + 20 check icon and gap + 4 for the border.
+    final needed = (widest + 40).ceilToDouble();
+    return needed.clamp(96.0, maxWidth < 96 ? 96.0 : maxWidth);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -174,21 +218,18 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
           ],
         ),
         _heading('Hairstyle', ''),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final h in const {
-              'buzz': 'Buzz cut',
-              'short': 'Side swept',
-              'curly': 'Curls',
-              'dreads': 'Locs',
-              'long': 'Long',
-              'ponytail': 'Ponytail',
-              'no_hair': 'Clean shave',
-            }.entries)
-              _hairTile(h.key, h.value),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = _hairTileWidth(context, constraints.maxWidth);
+            return Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final h in hairStyles.entries)
+                  _hairTile(h.key, h.value, width),
+              ],
+            );
+          },
         ),
       ],
       if (category == 1) ...[
@@ -257,7 +298,8 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
           children: [
             for (final c in PortraitPainter.clothes.entries)
               _swatch(
-                c.key,
+                // Display name only; the stored key stays lowercase.
+                fabricNames[c.key] ?? c.key,
                 c.value,
                 avatar.outfitColor == c.key,
                 () => setState(() => avatar.outfitColor = c.key),
@@ -356,12 +398,18 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              color: ink,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+          // One line always; shrinks at large text instead of breaking.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontSize: 11,
+                color: ink,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+              ),
             ),
           ),
         ],
@@ -369,7 +417,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
     ),
   );
 
-  Widget _hairTile(String style, String label) {
+  Widget _hairTile(String style, String label, double width) {
     final selected = avatar.hairStyle == style;
     final preview = AvatarModel(
       bodyType: avatar.bodyType,
@@ -387,7 +435,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
       selected: selected,
       label: '$label hairstyle',
       child: SizedBox(
-        width: 96,
+        width: width,
         child: Material(
           color: selected ? RealityTheme.elevated : RealityTheme.surface,
           shape: RoundedRectangleBorder(
@@ -423,15 +471,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
                         const Icon(Icons.check_circle, size: 15, color: ink),
                         const SizedBox(width: 5),
                       ],
-                      Flexible(
-                        child: Text(
-                          label,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: ink,
-                          ),
-                        ),
-                      ),
+                      Flexible(child: Text(label, style: _hairLabelStyle)),
                     ],
                   ),
                 ),

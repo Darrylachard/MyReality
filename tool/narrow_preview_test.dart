@@ -192,7 +192,7 @@ void main() {
             in const {
                   'hair': {'swatches': 'Silver', 'styles': 'Side swept'},
                   'skin': {'swatches': 'Deep'},
-                  'clothing': {'swatches': 'cream'},
+                  'clothing': {'swatches': 'Cream'},
                 }[tab.value]?.entries ??
                 <MapEntry<String, String>>[]) {
           final target = find.text(focus.value, findRichText: true);
