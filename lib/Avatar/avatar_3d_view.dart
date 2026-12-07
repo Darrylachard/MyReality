@@ -362,11 +362,17 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   /// Approximate eye-line height of each generated character, in metres.
   double get _eyeY => _look.character == 'male' ? 1.66 : 1.53;
 
+  /// Feet (y = 0) to just above the hair, plus ~6% margin.
+  double get _fullBodyHeight => (_eyeY + 0.18) * 1.06;
+  double get _fullBodyCenterY => (_eyeY + 0.18) / 2 - 0.01;
+
   Camera get _camera => switch (widget.framing) {
+    // Level camera, head to feet with a small margin, so the figure fills
+    // the card's height whichever body is shown.
     Avatar3dFraming.fullBody => PerspectiveCamera(
-      position: vm.Vector3(0, 1.0, -4.6),
-      target: vm.Vector3(0, 0.9, 0),
-      fovRadiansY: 28 * math.pi / 180,
+      position: vm.Vector3(0, _fullBodyCenterY, -4.6),
+      target: vm.Vector3(0, _fullBodyCenterY, 0),
+      fovRadiansY: 2 * math.atan(_fullBodyHeight / 2 / 4.6),
     ),
     Avatar3dFraming.bust => PerspectiveCamera(
       position: vm.Vector3(0, _eyeY + 0.02, -1.55),

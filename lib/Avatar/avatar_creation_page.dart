@@ -90,8 +90,12 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
           return Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: _preview(constraints.maxHeight * .36),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+                child: _preview(constraints.maxHeight * .42),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                child: _bodySwitch(),
               ),
               Expanded(
                 child: SingleChildScrollView(
@@ -111,7 +115,15 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
                   ? Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(child: _preview(400)),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _preview(440),
+                              const SizedBox(height: 12),
+                              _bodySwitch(),
+                            ],
+                          ),
+                        ),
                         const SizedBox(width: 28),
                         Expanded(child: _options()),
                       ],
@@ -119,7 +131,9 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
                   : Column(
                       children: [
                         _preview(290),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 12),
+                        _bodySwitch(),
+                        const SizedBox(height: 20),
                         _options(),
                       ],
                     ),
@@ -194,6 +208,38 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
     ),
   );
 
+  /// Male / female, always visible under the preview. The only body control:
+  /// switching keeps every other choice (hair, colours, skin, outfit).
+  Widget _bodySwitch() => SizedBox(
+    width: double.infinity,
+    child: SegmentedButton<String>(
+      showSelectedIcon: false,
+      style: SegmentedButton.styleFrom(
+        backgroundColor: RealityTheme.surface,
+        foregroundColor: RealityTheme.muted,
+        selectedBackgroundColor: RealityTheme.accent.withValues(alpha: .18),
+        selectedForegroundColor: RealityTheme.accent,
+        side: const BorderSide(color: RealityTheme.border),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        minimumSize: const Size(0, 46),
+      ),
+      segments: const [
+        ButtonSegment(
+          value: 'M',
+          icon: Icon(Icons.male),
+          label: Text('Male'),
+        ),
+        ButtonSegment(
+          value: 'F',
+          icon: Icon(Icons.female),
+          label: Text('Female'),
+        ),
+      ],
+      selected: {avatar.bodyType == 'F' ? 'F' : 'M'},
+      onSelectionChanged: (v) => setState(() => avatar.bodyType = v.first),
+    ),
+  );
+
   Widget _options() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -261,19 +307,6 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
                 s.value.$2,
                 avatar.skinTone == s.key,
                 () => setState(() => avatar.skinTone = s.key),
-              ),
-          ],
-        ),
-        _heading('Silhouette', ''),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final b in const {'M': 'Masculine', 'F': 'Feminine'}.entries)
-              ChoiceChip(
-                label: Text(b.value),
-                selected: avatar.bodyType == b.key,
-                onSelected: (_) => setState(() => avatar.bodyType = b.key),
               ),
           ],
         ),

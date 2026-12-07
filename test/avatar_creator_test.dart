@@ -67,4 +67,105 @@ void main() {
     expect(AvatarModel.fromMap(saved!.toMap()).outfit, 'jacket');
     expect(identical(saved, original), isFalse);
   });
+
+  Future<AvatarModel?> openAndSave(
+    WidgetTester tester,
+    AvatarModel original,
+    Future<void> Function() edit,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    AvatarModel? saved;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                saved = await Navigator.of(context).push<AvatarModel>(
+                  MaterialPageRoute(
+                    builder: (_) => AvatarCreatorPage(initial: original),
+                  ),
+                );
+              },
+              child: const Text('Edit'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await edit();
+    await tester.tap(find.text('Save appearance'));
+    await tester.pumpAndSettle();
+    return saved;
+  }
+
+  testWidgets('Male / Female sits under the preview on every tab', (
+    tester,
+  ) async {
+    await openAndSave(tester, AvatarModel(), () async {
+      for (final tab in ['Hair', 'Skin & shape', 'Clothing', 'Details']) {
+        final chip = find.widgetWithText(ChoiceChip, tab);
+        await tester.ensureVisible(chip);
+        await tester.pumpAndSettle();
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ChoiceChip>(chip).selected, isTrue, reason: tab);
+        expect(find.text('Male'), findsOneWidget, reason: tab);
+        expect(find.text('Female'), findsOneWidget, reason: tab);
+      }
+      // The old duplicate control is gone.
+      expect(find.text('Silhouette'), findsNothing);
+      expect(find.text('Feminine'), findsNothing);
+    });
+  });
+
+  testWidgets('switching to Female keeps every other choice through Save', (
+    tester,
+  ) async {
+    final original = AvatarModel(
+      bodyType: 'M',
+      skinTone: 'brown',
+      hairStyle: 'curly',
+      hairColor: 'honey',
+      outfit: 'hoodie',
+      outfitColor: 'navy',
+      glasses: 'round',
+      facialHair: 'stubble',
+      faceShape: 'defined',
+    );
+    final saved = await openAndSave(tester, original, () async {
+      await tester.tap(find.text('Female'));
+      await tester.pumpAndSettle();
+    });
+    expect(saved!.bodyType, 'F');
+    expect(original.bodyType, 'M');
+    final expected = original.toMap()..['body'] = 'F';
+    expect(saved.toMap(), expected);
+    expect(AvatarModel.fromMap(saved.toMap()).bodyType, 'F');
+  });
+
+  testWidgets('an old female save opens as Female and stays Female', (
+    tester,
+  ) async {
+    final old = AvatarModel.fromMap({'body': 'F', 'hair': 'long'});
+    final saved = await openAndSave(tester, old, () async {
+      final button = tester.widget<SegmentedButton<String>>(
+        find.byType(SegmentedButton<String>),
+      );
+      expect(button.selected, {'F'});
+    });
+    expect(saved!.bodyType, 'F');
+    expect(saved.hairStyle, 'long');
+  });
+
+  test('saves without a body keep the old male default', () {
+    expect(AvatarModel.fromMap(null).bodyType, 'M');
+    expect(AvatarModel.fromMap({'hair': 'short'}).bodyType, 'M');
+    expect(AvatarModel.fromMap({'body': 'M'}).bodyType, 'M');
+  });
 }
