@@ -119,11 +119,19 @@ flutter:
     - assets/avatar3d/male/skin_tan.jpg
     - assets/avatar3d/male/skin_brown.jpg
     - assets/avatar3d/male/skin_deep.jpg
+    - assets/avatar3d/male/skin_light_stubble.jpg
+    - assets/avatar3d/male/skin_tan_stubble.jpg
+    - assets/avatar3d/male/skin_brown_stubble.jpg
+    - assets/avatar3d/male/skin_deep_stubble.jpg
     - assets/avatar3d/female/fallback.jpg
     - assets/avatar3d/female/skin_light.jpg
     - assets/avatar3d/female/skin_tan.jpg
     - assets/avatar3d/female/skin_brown.jpg
     - assets/avatar3d/female/skin_deep.jpg
+    - assets/avatar3d/female/skin_light_stubble.jpg
+    - assets/avatar3d/female/skin_tan_stubble.jpg
+    - assets/avatar3d/female/skin_brown_stubble.jpg
+    - assets/avatar3d/female/skin_deep_stubble.jpg
     - flutter_scene_generated/
     - path: flutter_scene_generated/metal_ios/
       platforms:

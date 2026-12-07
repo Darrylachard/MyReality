@@ -17,6 +17,10 @@ class Avatar3dLook {
     required this.skin,
     required this.hairColor,
     required this.topColor,
+    this.outfit = 'sweater',
+    this.glasses = false,
+    this.stubble = false,
+    this.jaw = 0,
   });
 
   /// 'male' or 'female': the folder under assets/avatar3d/.
@@ -31,6 +35,24 @@ class Avatar3dLook {
   /// Linear RGBA multipliers for the hair and top colour textures.
   final List<double> hairColor;
   final List<double> topColor;
+
+  /// One of [outfits]: `assets/avatar3d/<character>/<character>_top_<outfit>.glb`.
+  final String outfit;
+
+  /// Round glasses (`<character>_glasses.glb`).
+  final bool glasses;
+
+  /// Short beard shadow, painted into the skin texture.
+  final bool stubble;
+
+  /// Weight of the body's `jaw_defined` shape key: 0 soft oval, 1 defined jaw.
+  final double jaw;
+
+  /// 3D outfits; the ids match the editor's saved outfit ids.
+  static const outfits = ['sweater', 'hoodie', 'jacket'];
+
+  /// Name of the face-shape morph target on the body, brows and lashes.
+  static const jawMorph = 'jaw_defined';
 
   /// 3D hairstyles; the ids match the editor's saved hairstyle ids.
   static const hairStyles = [
@@ -76,21 +98,23 @@ class Avatar3dLook {
           PortraitPainter.clothes['sage']!,
       gain: 1.25,
     ),
+    outfit: outfits.contains(a.outfit) ? a.outfit : 'sweater',
+    glasses: a.glasses != 'none',
+    stubble: a.facialHair != 'none',
+    jaw: a.faceShape == 'defined' ? 1 : 0,
   );
 
   /// Saved options that have no 3D version yet (shown as the nearest look).
   static List<String> missingIn3d(AvatarModel a) => [
     if (a.hairStyle == 'dreads') 'Locs (shows braided rows)',
-    // No 3D sweater, hoodie or jacket yet: every outfit shows the T-shirt.
-    'Outfit "${a.outfit}" (shows a T-shirt)',
-    if (a.glasses != 'none') 'Glasses',
-    if (a.facialHair != 'none') 'Stubble',
-    if (a.faceShape != 'oval') 'Face shape',
+    if (a.hairStyle == 'ponytail') 'Ponytail (shows a long braid)',
+    if (!outfits.contains(a.outfit)) 'Outfit "${a.outfit}" (shows the sweater)',
   ];
 
   String asset(String part) =>
       'assets/avatar3d/$character/${character}_$part.glb';
-  String get skinAsset => 'assets/avatar3d/$character/skin_$skin.jpg';
+  String get skinAsset =>
+      'assets/avatar3d/$character/skin_$skin${stubble ? '_stubble' : ''}.jpg';
   String get fallbackAsset => 'assets/avatar3d/$character/fallback.jpg';
 
   /// sRGB colour -> linear multipliers, brightened by up to [gain] but never
@@ -111,6 +135,10 @@ class Avatar3dLook {
       other.character == character &&
       other.hair == hair &&
       other.skin == skin &&
+      other.outfit == outfit &&
+      other.glasses == glasses &&
+      other.stubble == stubble &&
+      other.jaw == jaw &&
       _same(other.hairColor, hairColor) &&
       _same(other.topColor, topColor);
 
@@ -126,6 +154,10 @@ class Avatar3dLook {
     character,
     hair,
     skin,
+    outfit,
+    glasses,
+    stubble,
+    jaw,
     Object.hashAll(hairColor),
     Object.hashAll(topColor),
   );

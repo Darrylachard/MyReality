@@ -58,6 +58,17 @@ const hairCredits = [
   ),
 ];
 
+/// CC BY clothing (same rule as the hair).
+const clothingCredits = [
+  Credit(
+    'Hooded sweat jacket',
+    'Elvaerwyn',
+    'Hoodie',
+    'CC BY',
+    'static.makehumancommunity.org/assets/assetpacks/shirts02.html',
+  ),
+];
+
 /// Who made the art and code behind the 3D character.
 class CreditsPage extends StatelessWidget {
   const CreditsPage({super.key});
@@ -79,37 +90,44 @@ class CreditsPage extends StatelessWidget {
         ),
       ),
     );
+    Widget credit(Credit c) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${c.title} by ${c.author}',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          Text('${c.usedFor} · ${c.license}', style: muted),
+          SelectableText(c.source, style: muted),
+        ],
+      ),
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('Credits')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
           section('Hairstyles', [
-            for (final c in hairCredits)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${c.title} by ${c.author}',
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    Text('${c.usedFor} · ${c.license}', style: muted),
-                    SelectableText(c.source, style: muted),
-                  ],
-                ),
-              ),
+            for (final c in hairCredits) credit(c),
             Text(
               'Recoloured, fitted to our characters and resized. '
               'CC BY: Creative Commons Attribution, creativecommons.org/licenses/by',
               style: muted,
             ),
           ]),
+          section('Clothing', [
+            for (final c in clothingCredits) credit(c),
+            Text(
+              'Recoloured, fitted to our characters and resized. CC BY.',
+              style: muted,
+            ),
+          ]),
           section('Characters', [
             const Text(
-              'Bodies, skins, eyes, clothes and the buzz cut: '
-              'MakeHuman Community, CC0.',
+              'Bodies, skins, eyes, the sweater, jacket, glasses, '
+              'other clothes and the buzz cut: MakeHuman Community, CC0.',
             ),
             const SizedBox(height: 4),
             SelectableText('static.makehumancommunity.org', style: muted),

@@ -87,17 +87,25 @@ class _Character {
   final String key;
   final Node root;
 
-  /// 'body', 'top', 'pants', 'shoes', plus 'hair_<style>' once loaded.
+  /// 'body', 'pants', 'shoes', plus `hair_<style>`, `top_<outfit>` and
+  /// 'glasses' once loaded.
   final Map<String, Node> parts;
   final List<AnimationClip> clips;
   final Node? body;
 
-  /// Hairs load on first use: six per character would double the load time.
-  final hairs = <String, Future<Node>>{};
+  /// Hairs, outfits and glasses load on first use: loading every option up
+  /// front would triple the load time.
+  final lazy = <String, Future<Node>>{};
+
+  /// Body, brow and lash meshes that carry the face-shape morph.
+  final morphed = <(Node, int)>[];
+  double jaw = 0;
 }
 
 /// Always-loaded parts, matching `assets/avatar3d/<character>/<character>_<part>.glb`.
-const _baseParts = ['body', 'top', 'pants', 'shoes'];
+/// (The plain T-shirt, `<character>_top.glb`, is no longer shown: every
+/// editor outfit now has its own 3D top.)
+const _baseParts = ['body', 'pants', 'shoes'];
 
 /// Skin textures are shared by every view; loaded once per path.
 final _skinTextures = <String, Future<Texture2D>>{};
@@ -197,29 +205,37 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     }
 
     visit(parts['body']!);
-    return _Character(key, root, parts, clips, body);
+    final c = _Character(key, root, parts, clips, body);
+    for (final n in parts['body']!.meshNodes) {
+      final i = n.morphTargetNames.indexOf(Avatar3dLook.jawMorph);
+      if (i >= 0) c.morphed.add((n, i));
+    }
+    return c;
   }
 
-  /// Loads one hairstyle into [c] (once), in step with the body's idle.
-  Future<void> _loadHair(_Character c, String style) async {
-    final hair = await (c.hairs[style] ??= () async {
+  /// Loads one optional part (`hair_<style>`, `top_<outfit>`, `glasses`)
+  /// into [c] (once), in step with the body's idle.
+  Future<void> _loadPart(_Character c, String part) async {
+    final node = await (c.lazy[part] ??= () async {
       final node = await loadScene(
-        'assets/avatar3d/${c.key}/${c.key}_hair_$style.glb',
+        'assets/avatar3d/${c.key}/${c.key}_$part.glb',
       );
-      for (final n in node.meshNodes) {
-        for (final p in n.mesh!.primitives) {
-          // Hair sits a few millimetres off the scalp; on phones the depth
-          // buffer can let the scalp win and show bald patches. Two depth
-          // layers toward the camera settle the tie in the hair's favour.
-          p.material.depthLayer = 2;
+      if (part.startsWith('hair_')) {
+        for (final n in node.meshNodes) {
+          for (final p in n.mesh!.primitives) {
+            // Hair sits a few millimetres off the scalp; on phones the depth
+            // buffer can let the scalp win and show bald patches. Two depth
+            // layers toward the camera settle the tie in the hair's favour.
+            p.material.depthLayer = 2;
+          }
         }
       }
       return node;
     }());
-    if (c.parts.containsKey('hair_$style')) return;
-    c.parts['hair_$style'] = hair;
-    c.root.add(hair);
-    final clip = _idleClip(hair);
+    if (c.parts.containsKey(part)) return;
+    c.parts[part] = node;
+    c.root.add(node);
+    final clip = _idleClip(node);
     if (clip != null) {
       final lead = c.clips.isEmpty ? null : c.clips.first;
       clip.seek(lead?.playbackTime ?? 0);
@@ -236,8 +252,11 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       final character = await (_characters[look.character] ??= _loadCharacter(
         look.character,
       ));
-      final hair = look.hair;
-      if (hair != null) await _loadHair(character, hair);
+      await Future.wait([
+        if (look.hair != null) _loadPart(character, 'hair_${look.hair}'),
+        _loadPart(character, 'top_${look.outfit}'),
+        if (look.glasses) _loadPart(character, 'glasses'),
+      ]);
       final skin = await (_skinTextures[look.skinAsset] ??= Texture2D.fromAsset(
         look.skinAsset,
       ));
@@ -298,9 +317,21 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     for (final h in Avatar3dLook.hairStyles) {
       c.parts['hair_$h']?.visible = _look.hair == h;
     }
+    for (final o in Avatar3dLook.outfits) {
+      c.parts['top_$o']?.visible = _look.outfit == o;
+    }
+    c.parts['glasses']?.visible = _look.glasses;
     final hair = c.parts['hair_${_look.hair}'];
     if (hair != null) _tint(hair, _look.hairColor);
-    _tint(c.parts['top']!, _look.topColor);
+    final top = c.parts['top_${_look.outfit}'];
+    if (top != null) _tint(top, _look.topColor);
+    if (c.jaw != _look.jaw) {
+      // Morph weights are per node instance (not shared like materials).
+      for (final (node, i) in c.morphed) {
+        node.setMorphWeight(i, _look.jaw);
+      }
+      c.jaw = _look.jaw;
+    }
     final skin = _skin;
     final body = c.body;
     if (skin != null && body != null && _skinPath == _look.skinAsset) {
@@ -318,7 +349,10 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     for (final n in part.meshNodes) {
       for (final p in n.mesh!.primitives) {
         final m = p.material;
-        if (m is! PhysicallyBasedMaterial) continue;
+        // Untextured materials (the jacket's inner shirt) keep their colour.
+        if (m is! PhysicallyBasedMaterial || m.baseColorTexture == null) {
+          continue;
+        }
         final f = m.baseColorFactor;
         if (f.x != rgba[0] ||
             f.y != rgba[1] ||

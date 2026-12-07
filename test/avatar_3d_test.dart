@@ -1,6 +1,8 @@
 // 3D avatar: old-save mapping, the 2D fallback when 3D is unavailable, and
 // reduced motion. The test environment has no Flutter GPU, so Scene() throws
 // here exactly as it would on a phone without it.
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projects/Avatar/avatar_3d_look.dart';
@@ -44,14 +46,104 @@ void main() {
       );
       // The save itself is untouched: same keys and values round-trip.
       expect(model.toMap(), saved);
-      expect(
-        Avatar3dLook.missingIn3d(model),
-        containsAll([
-          'Outfit "hoodie" (shows a T-shirt)',
-          'Glasses',
-          'Face shape',
-        ]),
+      // Hoodie, glasses and face shape now all have a 3D version.
+      expect(look.outfit, 'hoodie');
+      expect(look.glasses, isTrue);
+      expect(look.jaw, 1);
+      expect(look.stubble, isFalse);
+      expect(Avatar3dLook.missingIn3d(model), [
+        'Ponytail (shows a long braid)',
+      ]);
+    });
+
+    test('outfits, glasses, stubble and face shape map to 3D', () {
+      for (final o in ['sweater', 'hoodie', 'jacket']) {
+        final look = Avatar3dLook.of(AvatarModel(outfit: o, bodyType: 'F'));
+        expect(look.outfit, o);
+        expect(
+          look.asset('top_$o'),
+          'assets/avatar3d/female/female_top_$o.glb',
+        );
+        expect(
+          Avatar3dLook.missingIn3d(AvatarModel(outfit: o, hairStyle: 'short')),
+          isEmpty,
+        );
+      }
+      final plain = Avatar3dLook.of(AvatarModel(hairStyle: 'short'));
+      expect(plain.glasses, isFalse);
+      expect(plain.stubble, isFalse);
+      expect(plain.jaw, 0);
+      expect(plain.skinAsset, 'assets/avatar3d/male/skin_light.jpg');
+      final detailed = Avatar3dLook.of(
+        AvatarModel(
+          hairStyle: 'short',
+          skinTone: 'dark',
+          glasses: 'round',
+          facialHair: 'stubble',
+          faceShape: 'defined',
+        ),
       );
+      expect(detailed.glasses, isTrue);
+      expect(detailed.jaw, 1);
+      expect(detailed.skinAsset, 'assets/avatar3d/male/skin_deep_stubble.jpg');
+      // Each detail changes the look, so the 3D view updates live.
+      expect(detailed, isNot(plain));
+      for (final change in <AvatarModel>[
+        AvatarModel(hairStyle: 'short', outfit: 'jacket'),
+        AvatarModel(hairStyle: 'short', glasses: 'round'),
+        AvatarModel(hairStyle: 'short', facialHair: 'stubble'),
+        AvatarModel(hairStyle: 'short', faceShape: 'defined'),
+      ]) {
+        expect(Avatar3dLook.of(change), isNot(plain));
+      }
+    });
+
+    test('every 3D file the mapping can ask for ships with the app', () {
+      // Old and new saves alike must never point at a missing model.
+      for (final body in ['M', 'F']) {
+        for (final skin in ['light', 'tan', 'brown', 'dark']) {
+          for (final beard in ['none', 'stubble']) {
+            final look = Avatar3dLook.of(
+              AvatarModel(bodyType: body, skinTone: skin, facialHair: beard),
+            );
+            expect(
+              File(look.skinAsset).existsSync(),
+              isTrue,
+              reason: look.skinAsset,
+            );
+          }
+        }
+        final look = Avatar3dLook.of(AvatarModel(bodyType: body));
+        for (final part in [
+          'body',
+          'pants',
+          'shoes',
+          'glasses',
+          for (final o in Avatar3dLook.outfits) 'top_$o',
+          for (final h in Avatar3dLook.hairStyles) 'hair_$h',
+        ]) {
+          expect(
+            File(look.asset(part)).existsSync(),
+            isTrue,
+            reason: look.asset(part),
+          );
+        }
+      }
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      for (final c in ['male', 'female']) {
+        for (final t in ['light', 'tan', 'brown', 'deep']) {
+          expect(pubspec, contains('assets/avatar3d/$c/skin_${t}_stubble.jpg'));
+        }
+      }
+    });
+
+    test('unknown outfit or details fall back to the sweater, no extras', () {
+      final look = Avatar3dLook.of(
+        AvatarModel.fromMap({'outfit': 'cape', 'faceShape': 'heart'}),
+      );
+      expect(look.outfit, 'sweater');
+      expect(look.jaw, 0);
+      expect(look.glasses, isFalse);
     });
 
     test('every editor hairstyle has a 3D look, clean shave has no hair', () {

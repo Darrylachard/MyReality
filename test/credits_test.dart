@@ -54,6 +54,18 @@ void main() {
       expect(find.text('${c.title} by ${c.author}'), findsOneWidget);
       expect(find.text('${c.usedFor} · CC BY'), findsOneWidget);
     }
+    final creditsList = find
+        .descendant(
+          of: find.byType(CreditsPage),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    for (final c in clothingCredits) {
+      final title = find.text('${c.title} by ${c.author}');
+      await tester.scrollUntilVisible(title, 200, scrollable: creditsList);
+      expect(title, findsOneWidget);
+      expect(find.text('${c.usedFor} · CC BY'), findsOneWidget);
+    }
     final engine = find.textContaining('flutter_scene');
     await tester.scrollUntilVisible(
       engine,
@@ -76,6 +88,17 @@ void main() {
     expect(credited, {'Side swept', 'Long', 'Locs', 'Ponytail', 'Curls'});
     expect(Avatar3dLook.hairStyles.length, credited.length + 1);
   });
+
+  test(
+    'the CC BY hoodie is credited; the CC0 sweater and jacket need not be',
+    () {
+      expect(clothingCredits.map((c) => c.usedFor).toSet(), {'Hoodie'});
+      expect(
+        Avatar3dLook.outfits,
+        containsAll(['sweater', 'hoodie', 'jacket']),
+      );
+    },
+  );
 
   testWidgets('Credits lays out at 320x640 with 2x text', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
