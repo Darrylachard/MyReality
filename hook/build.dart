@@ -6,7 +6,14 @@ void main(List<String> args) async {
 // flutter_scene:init:start
     // Import .glb and .fscene sources under assets/, loadable by source path
     // with loadScene (and hot-reloadable). A no-op when there are no scenes.
-    buildScenes(buildInput: input, buildOutput: output);
+    buildScenes(
+      buildInput: input,
+      buildOutput: output,
+      // Store textures as supercompressed KTX2 (transcoded on the phone)
+      // instead of raw RGBA8: the biggest part of the APK.
+      compressTextures: true,
+      alignForCompression: true,
+    );
     // Compile .fmat materials under assets/, loadable by source path with
     // loadFmatMaterial (and hot-reloadable). A no-op when there are none.
     await buildMaterials(buildInput: input, buildOutput: output);
