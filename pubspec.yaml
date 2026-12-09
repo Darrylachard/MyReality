@@ -114,6 +114,8 @@ flutter:
     # 3D avatar: skin textures and loading images only. The .glb models are
     # converted by hook/build.dart into flutter_scene_generated/ and must
     # not be listed here (that would ship every model twice).
+    - assets/avatar3d/shadow_blob.png
+    - assets/avatar3d/studio_env.png
     - assets/avatar3d/male/fallback.jpg
     - assets/avatar3d/male/skin_light.jpg
     - assets/avatar3d/male/skin_tan.jpg

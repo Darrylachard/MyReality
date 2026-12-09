@@ -137,6 +137,17 @@ void main() {
       }
     });
 
+    test('the studio light and ground shadow assets ship', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      for (final a in [
+        'assets/avatar3d/studio_env.png',
+        'assets/avatar3d/shadow_blob.png',
+      ]) {
+        expect(File(a).existsSync(), isTrue, reason: a);
+        expect(pubspec, contains(a));
+      }
+    });
+
     test('unknown outfit or details fall back to the sweater, no extras', () {
       final look = Avatar3dLook.of(
         AvatarModel.fromMap({'outfit': 'cape', 'faceShape': 'heart'}),

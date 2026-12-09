@@ -110,6 +110,37 @@ const _baseParts = ['body', 'pants', 'shoes'];
 /// Skin textures are shared by every view; loaded once per path.
 final _skinTextures = <String, Future<Texture2D>>{};
 
+/// The ground-shadow texture, shared by every view.
+Future<Texture2D>? _groundShadow;
+
+/// The soft studio environment (image-based light), shared by every view.
+Future<EnvironmentMap>? _studioEnvironment;
+
+/// Light levels. Each can be overridden at build time for side-by-side
+/// checks, e.g. `--dart-define=MR_LIGHT_RIM=0`.
+abstract final class _Lighting {
+  static final key =
+      double.tryParse(const String.fromEnvironment('MR_LIGHT_KEY')) ?? 2.6;
+  static final fill =
+      double.tryParse(const String.fromEnvironment('MR_LIGHT_FILL')) ?? 0.9;
+  static final rim =
+      double.tryParse(const String.fromEnvironment('MR_LIGHT_RIM')) ?? 1.8;
+  static final ambient =
+      double.tryParse(const String.fromEnvironment('MR_LIGHT_AMBIENT')) ?? 1.0;
+
+  /// Light channels: the rim light uses its own, which the hair leaves out.
+  static const rimChannels = 0x02;
+  static const hairChannels = 0xFF & ~rimChannels;
+
+  static const groundShadow = !bool.fromEnvironment('MR_NO_GROUND_SHADOW');
+  static const studioEnvironment = !bool.fromEnvironment('MR_DEFAULT_ENV');
+
+  /// Debug builds only: `--dart-define=MR_DEBUG_FRAMING=face` turns the
+  /// full-body camera into a face close-up (for checking the mouth and eyes).
+  static const debugFace =
+      !kReleaseMode && String.fromEnvironment('MR_DEBUG_FRAMING') == 'face';
+}
+
 class _Avatar3dViewState extends State<Avatar3dView> {
   Scene? _scene;
   Object? _error;
@@ -134,11 +165,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     try {
       // Throws at once when Flutter GPU is unavailable (old devices, tests).
       _scene = Scene();
-      _scene!.directionalLight = DirectionalLight(
-        direction: vm.Vector3(0.4, -0.7, 0.6),
-        color: vm.Vector3(1.0, 0.96, 0.92),
-        intensity: 2.2,
-      );
+      _light(_scene!);
     } catch (e) {
       _fail(e, null);
       return;
@@ -168,6 +195,99 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       _scene?.dispose();
     } catch (_) {}
     super.dispose();
+  }
+
+  /// Soft studio lighting without real-time shadows (they halve the frame
+  /// rate): a warm key from the upper front, a cool fill from the other
+  /// front side and a cool rim from the side-back, over a soft studio
+  /// environment. Creases and the inner mouth are darkened in the skin
+  /// textures instead (`bake_body_ao.py`), so the fill and rim don't light
+  /// up the inside of the mouth.
+  void _light(Scene scene) {
+    scene.directionalLight = DirectionalLight(
+      direction: vm.Vector3(0.4, -0.7, 0.6),
+      color: vm.Vector3(1.0, 0.95, 0.9),
+      intensity: _Lighting.key,
+    );
+    // No distance falloff: each light reaches the whole figure evenly, like
+    // a large studio softbox.
+    for (final (name, position, color, intensity, channels) in [
+      (
+        'fill',
+        vm.Vector3(-2.6, 1.4, -2.4),
+        vm.Vector3(0.86, 0.91, 1.0),
+        _Lighting.fill,
+        0xFF,
+      ),
+      (
+        'rim',
+        vm.Vector3(2.4, 2.2, 2.0),
+        vm.Vector3(0.78, 0.86, 1.0),
+        _Lighting.rim,
+        _Lighting.rimChannels,
+      ),
+    ]) {
+      if (intensity <= 0) continue;
+      scene.add(
+        Node(name: 'light.$name')
+          ..position = position
+          ..addComponent(
+            PointLightComponent(
+              PointLight(
+                color: color,
+                intensity: intensity,
+                falloffExponent: 0,
+                radius: 0.6,
+                channelMask: channels,
+              ),
+            ),
+          ),
+      );
+    }
+    scene.environmentIntensity = _Lighting.ambient;
+    if (_Lighting.studioEnvironment) unawaited(_useStudioEnvironment(scene));
+    if (widget.framing == Avatar3dFraming.fullBody && _Lighting.groundShadow) {
+      unawaited(_addGroundShadow(scene));
+    }
+  }
+
+  /// Replaces the engine's even default ambient with a soft studio: bright
+  /// ceiling, dark navy floor, warm key side, cool fill side
+  /// (`make_studio_env.py`). Until it loads, the default is used.
+  Future<void> _useStudioEnvironment(Scene scene) async {
+    try {
+      final environment = await (_studioEnvironment ??=
+          EnvironmentMap.fromEquirectImageAsset(
+            assetPath: 'assets/avatar3d/studio_env.png',
+          ));
+      if (mounted) scene.environment = environment;
+    } catch (e) {
+      _studioEnvironment = null;
+      debugPrint('Avatar3dView: default environment kept. $e');
+    }
+  }
+
+  /// A soft dark blob under the feet, so the figure stands on something.
+  Future<void> _addGroundShadow(Scene scene) async {
+    try {
+      final texture = await (_groundShadow ??= Texture2D.fromAsset(
+        'assets/avatar3d/shadow_blob.png',
+      ));
+      if (!mounted) return;
+      final material = UnlitMaterial(colorTexture: texture)
+        ..alphaMode = AlphaMode.blend
+        ..baseColorFactor = vm.Vector4(0, 0, 0, 0.55);
+      scene.add(
+        Node(
+          name: 'ground.shadow',
+          mesh: Mesh(PlaneGeometry(width: 0.95, depth: 0.6), material),
+        )..position = vm.Vector3(0, 0.003, 0.02),
+      );
+    } catch (e) {
+      // Cosmetic only: the figure still shows without it.
+      _groundShadow = null;
+      debugPrint('Avatar3dView: no ground shadow. $e');
+    }
   }
 
   void _fail(Object e, StackTrace? st) {
@@ -228,6 +348,8 @@ class _Avatar3dViewState extends State<Avatar3dView> {
             // layers toward the camera settle the tie in the hair's favour.
             p.material.depthLayer = 2;
           }
+          // Keep the rim light off the hair: it only made it look shinier.
+          n.lightChannelMask = _Lighting.hairChannels;
         }
       }
       return node;
@@ -400,20 +522,27 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   double get _fullBodyHeight => (_eyeY + 0.18) * 1.06;
   double get _fullBodyCenterY => (_eyeY + 0.18) / 2 - 0.01;
 
-  Camera get _camera => switch (widget.framing) {
-    // Level camera, head to feet with a small margin, so the figure fills
-    // the card's height whichever body is shown.
-    Avatar3dFraming.fullBody => PerspectiveCamera(
-      position: vm.Vector3(0, _fullBodyCenterY, -4.6),
-      target: vm.Vector3(0, _fullBodyCenterY, 0),
-      fovRadiansY: 2 * math.atan(_fullBodyHeight / 2 / 4.6),
-    ),
-    Avatar3dFraming.bust => PerspectiveCamera(
-      position: vm.Vector3(0, _eyeY + 0.02, -1.55),
-      target: vm.Vector3(0, _eyeY - 0.07, 0),
-      fovRadiansY: 24 * math.pi / 180,
-    ),
-  };
+  Camera get _camera =>
+      _Lighting.debugFace && widget.framing == Avatar3dFraming.fullBody
+      ? PerspectiveCamera(
+          position: vm.Vector3(-0.25, _eyeY, -0.75),
+          target: vm.Vector3(0, _eyeY - 0.06, 0),
+          fovRadiansY: 22 * math.pi / 180,
+        )
+      : switch (widget.framing) {
+          // Level camera, head to feet with a small margin, so the figure fills
+          // the card's height whichever body is shown.
+          Avatar3dFraming.fullBody => PerspectiveCamera(
+            position: vm.Vector3(0, _fullBodyCenterY, -4.6),
+            target: vm.Vector3(0, _fullBodyCenterY, 0),
+            fovRadiansY: 2 * math.atan(_fullBodyHeight / 2 / 4.6),
+          ),
+          Avatar3dFraming.bust => PerspectiveCamera(
+            position: vm.Vector3(0, _eyeY + 0.02, -1.55),
+            target: vm.Vector3(0, _eyeY - 0.07, 0),
+            fovRadiansY: 24 * math.pi / 180,
+          ),
+        };
 
   Widget _fallback2d() {
     final custom = widget.fallback;
