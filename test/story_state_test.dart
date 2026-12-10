@@ -109,14 +109,14 @@ void main() {
       expect(s.stubs.length, 3);
       expect(s.stubs.map((p) => p.gross), [68800, 68800, 70800]);
       expect(s.raisedFrom, '2026-10-12');
-      expect(s.checking, 77383);
+      expect(s.checking, 71383); // net - essentials - \$60 starter rent
       expect(s.pendingGross, 0);
       expect(s.consistency(s.finishDate), 1);
       expect(s.longestStreak, 15);
       final entries = s.ledger.length;
       s.settle(DateTime(2026, 12, 31));
       expect(s.ledger.length, entries);
-      expect(s.checking, 77383);
+      expect(s.checking, 71383); // net - essentials - \$60 starter rent
       expect(s.arrears, 0);
     },
   );

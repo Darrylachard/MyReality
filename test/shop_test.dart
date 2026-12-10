@@ -115,7 +115,7 @@ void main() {
       expect(s.ledger.where((e) => e.id.startsWith('sub:streaming')).length, 2);
     });
 
-    test('payday billing comes after payroll and essentials', () {
+    test('payday billing comes after payroll, essentials and rent', () {
       final s = story(start);
       for (final d in s.scheduledDays.take(5)) {
         s.record(d, 120, '', '');
@@ -130,7 +130,7 @@ void main() {
           .where((e) => e.day == '2026-10-12')
           .map((e) => e.id.split(':').first)
           .toList();
-      expect(ids, ['pay', 'bill', 'sub']);
+      expect(ids, ['pay', 'bill', 'rent', 'sub']);
     });
 
     test('pauses when Checking is short, Savings untouched, resumes', () {
@@ -152,6 +152,7 @@ void main() {
       expect(
         s.ledger.where((e) => e.category == 'notice').map((e) => e.title),
         [
+          'Rent on hold: \$20',
           'Reelnest paused: not enough on payday',
           'Ironloft paused: not enough on payday',
         ],
@@ -373,9 +374,11 @@ void main() {
         print(
           '${entry.key} most-targets: net ${s.stubs.fold(0, (n, p) => n + p.net)} '
           'essentials ${spentOn(s, 'expense') - 40000} subs ${spentOn(s, 'subscription')} '
-          'food ${spentOn(s, 'food')} left ${s.checking}',
+          'food ${spentOn(s, 'food')} rent ${spentOn(s, 'rent')} left ${s.checking}',
         );
-        expect(s.checking, greaterThan(10000), reason: r'over $100 to spare');
+        // Was "over $100" before rent; 3 weeks of starter rent is $60.
+        expect(s.rentOwed, 0);
+        expect(s.checking, greaterThan(5000), reason: r'over $50 to spare');
       });
     }
 

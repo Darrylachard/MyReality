@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'daily_progress.dart';
+import 'homes.dart';
 import 'shop_catalog.dart';
 
 String dateKey(DateTime value) {
@@ -199,6 +200,72 @@ class Subscription {
   );
 }
 
+/// A local, in-app message (not real email). [action] is 'payRent' for a
+/// message with a Pay button.
+class InboxMessage {
+  final String id, from, subject, body, day;
+  final String? action;
+  bool read;
+  InboxMessage(
+    this.id,
+    this.from,
+    this.subject,
+    this.body,
+    this.day, {
+    this.action,
+    this.read = false,
+  });
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'from': from,
+    'subject': subject,
+    'body': body,
+    'day': day,
+    'action': action,
+    'read': read,
+  };
+  factory InboxMessage.fromMap(Map m) => InboxMessage(
+    m['id'],
+    m['from'],
+    m['subject'],
+    m['body'],
+    m['day'],
+    action: m['action'],
+    read: m['read'] ?? false,
+  );
+}
+
+/// One requirement for moving into a home, for the checklist on screen.
+class MoveRequirement {
+  const MoveRequirement(this.label, this.met, {this.progress});
+  final String label;
+  final bool met;
+
+  /// Optional "2 of 3" style progress.
+  final String? progress;
+}
+
+/// A finished Story, kept read-only so its history stays viewable.
+class PastStory {
+  PastStory(this.data);
+  final Map<String, dynamic> data;
+  int get number => data['number'];
+  String get title => data['title'];
+  String get deliverable => data['deliverable'];
+  String get start => data['start'];
+  String get home => data['home'] ?? Homes.firstApartment;
+  double get progress => (data['progress'] as num).toDouble();
+  int get targetMet => data['targetMet'];
+  int get scheduled => data['scheduled'];
+  int get netCents => data['net'];
+  bool get deliverableDone => data['done'] ?? false;
+  bool get raise => data['raise'] != null;
+
+  /// The full Story, rebuilt for read-only views (pay statements, days).
+  StoryState get story =>
+      StoryState.fromMap({...StoryState().toMap(), ...data, 'version': 1});
+}
+
 /// Persist the entire command result in one Hive value. Ledger balances are
 /// derived; a purchase, transfer or payroll cannot commit only half its state.
 class StoryState {
@@ -220,6 +287,31 @@ class StoryState {
   List<String> legacyDays = [];
   int? legacyStatement;
   int arrears = 0;
+
+  // Life state (added Dec 2026): outlives a Story. Ledger (Checking and
+  // Savings), owned items, subscriptions, arrears and avatar also carry over.
+  /// Current home id; null only for a brand-new user before their first
+  /// Story (they pick a start). Older saves load as First apartment.
+  String? home;
+  String? startHome;
+  List<String> homesLived = [];
+
+  /// Rent on hold: owed, no interest, no fees. Only blocks moving up.
+  int rentOwed = 0;
+
+  /// Paydays in a row that ended with rent still on hold (spaces reminders).
+  int holdPaydays = 0;
+  List<InboxMessage> inbox = [];
+  List<PastStory> history = [];
+
+  /// Story-only: whether this Story pays rent. False for a Story begun
+  /// before rent existed, so an existing user is never made worse off.
+  bool rentApplies = false;
+
+  HomeInfo? get homeInfo => Homes.byId(home);
+  int get unreadCount => inbox.where((m) => !m.read).length;
+  int get storyNumber => history.length + 1;
+  int storiesCompleted(DateTime now) => history.length + (ended(now) ? 1 : 0);
 
   bool get started => start != null;
   DateTime get startDate => DateTime.parse(start!);
@@ -256,9 +348,10 @@ class StoryState {
     actualMinutes: e?.minutes ?? 0,
     targetMinutes: targetMinutes,
   );
-  int participationDays(DateTime now) => dueDays(
-    now,
-  ).where((d) => progressFor(entry(dateKey(d))).participated).length;
+  int participationDays(DateTime now) =>
+      dueDays(now)
+          .where((d) => progressFor(entry(dateKey(d))).participated)
+          .length;
   int get targetMetDays => scheduledDays
       .where((d) => progressFor(entry(dateKey(d))).targetMet)
       .length;
@@ -313,6 +406,9 @@ class StoryState {
   factory StoryState.fromLegacy(Map? legacy) {
     final s = StoryState();
     if (legacy != null) {
+      // An existing user: no start question, First apartment.
+      s.home = s.startHome = Homes.firstApartment;
+      s.homesLived = [Homes.firstApartment];
       s.legacyDays = List<String>.from(legacy['completedDays'] as List);
       s.legacyStatement = legacy['lastStatementCents'] as int?;
       s.ledger.add(
@@ -337,8 +433,13 @@ class StoryState {
     required String reason,
     required int minutes,
     required bool nextMonday,
+    String? startHome,
   }) {
     if (started) throw StateError('This prototype supports one Story');
+    final chosen = home ?? startHome ?? Homes.firstApartment;
+    if (Homes.byId(chosen)?.starter != true && home == null) {
+      throw ArgumentError('Choose where your story starts');
+    }
     if (name.trim().isEmpty ||
         outcome.trim().isEmpty ||
         minutes < 15 ||
@@ -352,6 +453,11 @@ class StoryState {
     deliverable = outcome.trim();
     why = reason.trim();
     targetMinutes = minutes;
+    if (home == null) {
+      home = this.startHome = chosen;
+      homesLived = [chosen];
+    }
+    rentApplies = true;
     if (legacyDays.contains(dateKey(today)) && scheduled(today)) {
       work.add(
         WorkEntry(
@@ -483,6 +589,7 @@ class StoryState {
         );
       }
       arrears = math.min(32000, due - paid);
+      _chargeRent(period, end);
       // The final settlement at Story end charges nothing new.
       if (end.isBefore(finishDate)) _billSubscriptions(dateKey(end));
       final past = scheduledDays.where((d) => d.isBefore(end)).toList();
@@ -500,6 +607,293 @@ class StoryState {
       }
     }
   }
+
+  /// Weekly rent for the Story days in [period, end), after essentials and
+  /// before subscriptions. Paid from Checking only; whatever Checking can't
+  /// cover goes on hold (owed, no interest or fees, the home is kept).
+  void _chargeRent(DateTime period, DateTime end) {
+    final info = homeInfo;
+    if (!rentApplies || info == null) return;
+    final from = period.isBefore(startDate) ? startDate : period;
+    final days = end.difference(from).inDays.clamp(0, 7);
+    final rent = (info.weeklyRentCents * days / 7).round();
+    final payday = dateKey(end);
+    final key = dateKey(period);
+    if (rent > 0) {
+      final paid = math.min(available, rent);
+      if (paid > 0) {
+        ledger.add(
+          MoneyEntry(
+            'rent:$key',
+            payday,
+            info.rentLabel,
+            'checking',
+            'rent',
+            -paid,
+          ),
+        );
+      }
+      if (rent > paid) {
+        rentOwed += rent - paid;
+        ledger.add(
+          MoneyEntry(
+            'renthold:$key',
+            payday,
+            'Rent on hold: ${_money(rent - paid)}',
+            'checking',
+            'notice',
+            0,
+          ),
+        );
+      }
+    }
+    if (rentOwed == 0) {
+      holdPaydays = 0;
+      return;
+    }
+    holdPaydays++;
+    // Gentle and spaced out: the first payday on hold, then two reminders
+    // further apart, then no more until it's settled.
+    final owed = _money(rentOwed);
+    final (subject, body) = switch (holdPaydays) {
+      1 => (
+        'No rush: rent is on hold',
+        'Payday came up a little short, so ${_money(rent)} of rent is on hold. '
+            'You keep your place and everything in it. No fees, no interest. '
+            'Catch up when you can. Owed now: $owed.',
+      ),
+      3 => (
+        'Just a friendly reminder',
+        'Your rent on hold is $owed. Still no fees. '
+            'Pay any time from Account when you’re ready.',
+      ),
+      6 => (
+        'Still here when you’re ready',
+        'You still have $owed on hold. Nothing changes until you pay, '
+            'and you can pay a little at a time. This is our last reminder.',
+      ),
+      _ => (null, null),
+    };
+    if (subject != null) {
+      _send(
+        info.sender,
+        subject,
+        body!,
+        payday,
+        id: 'rent:$key',
+        action: 'payRent',
+      );
+    }
+  }
+
+  static String _money(int cents) =>
+      '\$${(cents / 100).toStringAsFixed(cents % 100 == 0 ? 0 : 2)}';
+
+  void _send(
+    String from,
+    String subject,
+    String body,
+    String day, {
+    String? id,
+    String? action,
+  }) {
+    inbox.add(
+      InboxMessage(
+        'msg:${id ?? inbox.length}',
+        from,
+        subject,
+        body,
+        day,
+        action: action,
+      ),
+    );
+  }
+
+  /// Pays rent on hold from Checking (as much as is available). Savings is
+  /// never touched.
+  void payRent(DateTime now) {
+    final paid = math.min(available, rentOwed);
+    if (paid <= 0) {
+      throw StateError('No Checking funds available for rent on hold');
+    }
+    final day = dateKey(now);
+    ledger.add(
+      MoneyEntry(
+        'rentpay:${ledger.length}',
+        day,
+        'Rent caught up',
+        'checking',
+        'rent',
+        -paid,
+      ),
+    );
+    rentOwed -= paid;
+    if (rentOwed == 0) {
+      holdPaydays = 0;
+      _send(
+        homeInfo?.sender ?? 'Your landlord',
+        'All caught up. Thank you!',
+        'Your rent is fully paid. Nice work keeping at it.',
+        day,
+      );
+    }
+  }
+
+  void markRead(String id) {
+    for (final m in inbox) {
+      if (m.id == id) m.read = true;
+    }
+  }
+
+  void markAllRead() {
+    for (final m in inbox) {
+      m.read = true;
+    }
+  }
+
+  /// Weighted progress of the most recently finished Story, or null.
+  double? lastFinishedProgress(DateTime now) => ended(now)
+      ? consistency(now)
+      : history.isEmpty
+      ? null
+      : history.last.progress;
+
+  bool get raiseEverEarned => raisedFrom != null || history.any((p) => p.raise);
+
+  /// The checklist for moving into [id], in display order.
+  List<MoveRequirement> moveRequirements(DateTime now, String id) {
+    final target = Homes.byId(id);
+    final current = homeInfo;
+    if (target == null || current == null) return const [];
+    final lived = homesLived.contains(id);
+    final done = storiesCompleted(now);
+    final last = lastFinishedProgress(now);
+    return [
+      if (!lived && target.storiesNeeded > 0)
+        MoveRequirement(
+          target.storiesNeeded == 1
+              ? 'Finish a Story'
+              : 'Finish ${target.storiesNeeded} Stories',
+          done >= target.storiesNeeded,
+          progress:
+              '${math.min(done, target.storiesNeeded)} of ${target.storiesNeeded}',
+        ),
+      if (!lived && target.progressNeeded > 0)
+        MoveRequirement(
+          'Last Story at ${(target.progressNeeded * 100).round()}% or more',
+          last != null && last >= target.progressNeeded - 1e-9,
+          progress: last == null ? null : '${(last * 100).round()}%',
+        ),
+      if (!lived && target.needsRaise)
+        MoveRequirement('Earn a raise', raiseEverEarned),
+      if (!lived && target.depositCents > 0)
+        MoveRequirement(
+          'Deposit ${_money(target.depositCents)} in Savings',
+          savings >= target.depositCents,
+          progress:
+              '${_money(math.min(savings, target.depositCents))} of ${_money(target.depositCents)}',
+        ),
+      MoveRequirement('No rent on hold', rentOwed == 0),
+    ];
+  }
+
+  bool canMove(DateTime now, String id) {
+    final next = home == null ? null : Homes.nextAfter(home!);
+    final allowed = id == next?.id || (id == startHome && home != startHome);
+    return allowed && moveRequirements(now, id).every((r) => r.met);
+  }
+
+  /// Moves up one step (or back to the start home). A deposit for a home
+  /// not lived in before comes from Savings, after the user confirms.
+  void moveTo(DateTime now, String id) {
+    final target = Homes.byId(id);
+    if (target == null || !canMove(now, id)) {
+      throw StateError('You can’t move there yet');
+    }
+    final day = dateKey(now);
+    if (!homesLived.contains(id) && target.depositCents > 0) {
+      ledger.add(
+        MoneyEntry(
+          'move:$id:${ledger.length}',
+          day,
+          'Deposit · ${target.name}',
+          'savings',
+          'housing',
+          -target.depositCents,
+        ),
+      );
+    }
+    home = id;
+    if (!homesLived.contains(id)) homesLived.add(id);
+    _send(
+      target.sender,
+      'Welcome to your new place',
+      id == Homes.momsPlace
+          ? 'Your old room is ready for you.'
+          : 'Keys are yours. Rent is ${_money(target.weeklyRentCents)} a week, '
+                'paid on payday. Enjoy the space.',
+      day,
+      id: 'move:$id:${ledger.length}',
+    );
+  }
+
+  /// Ends the finished Story (kept in [history]) and begins the next one.
+  /// Home, money, items, subscriptions and inbox carry over.
+  void startNext(
+    DateTime now, {
+    required String name,
+    required String outcome,
+    required String reason,
+    required int minutes,
+    required bool nextMonday,
+  }) {
+    if (!started || !ended(now)) {
+      throw StateError('Finish this Story before starting the next one');
+    }
+    final finish = finishDate;
+    history.add(
+      PastStory({
+        for (final k in _storyKeys) k: toMap()[k],
+        'number': storyNumber,
+        'home': home,
+        'progress': consistency(finish),
+        'targetMet': targetMetDays,
+        'scheduled': scheduledDays.length,
+        'net': stubs.fold(0, (n, p) => n + p.net),
+      }),
+    );
+    start = null;
+    why = '';
+    deliverableDone = false;
+    raisedFrom = null;
+    work = [];
+    stubs = [];
+    rentApplies = false;
+    begin(
+      now,
+      name: name,
+      outcome: outcome,
+      reason: reason,
+      minutes: minutes,
+      nextMonday: nextMonday,
+    );
+  }
+
+  /// Story-only keys of [toMap], archived per finished Story.
+  static const _storyKeys = [
+    'start',
+    'title',
+    'why',
+    'deliverable',
+    'minutes',
+    'goal',
+    'reward',
+    'done',
+    'raise',
+    'work',
+    'stubs',
+    'rent',
+  ];
 
   void payArrears(DateTime now) {
     final paid = math.min(checking, arrears);
@@ -730,10 +1124,39 @@ class StoryState {
     'subs': subscriptions.map((s) => s.toMap()).toList(),
     'legacyDays': legacyDays,
     'legacyStatement': legacyStatement,
+    // Added Dec 2026 (housing); all optional on load.
+    'home': home,
+    'startHome': startHome,
+    'lived': homesLived,
+    'rentOwed': rentOwed,
+    'holdPaydays': holdPaydays,
+    'inbox': inbox.map((m) => m.toMap()).toList(),
+    'history': history.map((p) => p.data).toList(),
+    'rent': rentApplies,
   };
   factory StoryState.fromMap(Map m) {
     if (m['version'] != 1) throw StateError('Unsupported saved Story version');
+    // Saves from before housing existed: First apartment, no question asked.
+    final home = m.containsKey('home')
+        ? m['home'] as String?
+        : Homes.firstApartment;
     return StoryState()
+      ..home = home
+      ..startHome = m.containsKey('startHome')
+          ? m['startHome'] as String?
+          : home
+      ..homesLived = m.containsKey('lived')
+          ? List<String>.from(m['lived'] as List)
+          : [?home]
+      ..rentOwed = (m['rentOwed'] as int?) ?? 0
+      ..holdPaydays = (m['holdPaydays'] as int?) ?? 0
+      ..inbox = ((m['inbox'] as List?) ?? const [])
+          .map((e) => InboxMessage.fromMap(e as Map))
+          .toList()
+      ..history = ((m['history'] as List?) ?? const [])
+          .map((e) => PastStory(Map<String, dynamic>.from(e as Map)))
+          .toList()
+      ..rentApplies = (m['rent'] as bool?) ?? false
       ..start = m['start']
       ..title = m['title']
       ..why = m['why']

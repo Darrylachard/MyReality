@@ -106,7 +106,7 @@ void main() {
       s.settle(addDays(s.startDate, 7));
       expect(s.stubs.single.hours, 40);
       expect(s.stubs.single.gross, 68800);
-      expect(s.checking, 25314);
+      expect(s.checking, 23314); // after essentials and $20 rent
       expect(s.pendingGross, 0);
       expect(() => s.record(s.startDate, 120, '', ''), throwsStateError);
     },

@@ -147,7 +147,7 @@ void main() {
     await settleUi(tester);
     await tester.tap(find.text('Account'));
     await settleUi(tester);
-    expect(find.text(r'$253.14'), findsWidgets);
+    expect(find.text(r'$233.14'), findsWidgets); // - $20 rent
     await tester.scrollUntilVisible(
       find.text('2026-10-05 · \$573.14 net'),
       200,
