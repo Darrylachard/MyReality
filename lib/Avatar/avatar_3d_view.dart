@@ -19,6 +19,19 @@ enum Avatar3dFraming {
   bust,
 }
 
+/// A set the character stands in (Home's 3D room). It owns the camera, the
+/// light around the character and where the character stands; the view
+/// rebuilds when it notifies (for camera cuts).
+abstract class Avatar3dStage extends ChangeNotifier {
+  Camera get camera;
+
+  /// Adds the set to [scene]. A throw shows the 2D fallback instead.
+  Future<void> attach(Scene scene);
+
+  /// Each frame: place, turn or hide the [character] (null while loading).
+  void tick(double dt, Node? character, {required bool reducedMotion});
+}
+
 /// The user's character in 3D (flutter_scene), styled from [avatar].
 ///
 /// Any 3D failure (no Flutter GPU, a model that won't load, an engine error)
@@ -36,6 +49,8 @@ class Avatar3dView extends StatefulWidget {
     this.idleTurn = false,
     this.maxFrameRate,
     this.fallback,
+    this.stage,
+    this.loading,
   });
 
   final AvatarModel avatar;
@@ -54,6 +69,12 @@ class Avatar3dView extends StatefulWidget {
 
   /// Shown when 3D is unavailable. Defaults to a still 2D [AvatarWidget].
   final Widget? fallback;
+
+  /// Optional set (camera, light, placement); null is the plain studio.
+  final Avatar3dStage? stage;
+
+  /// Shown while the models load; defaults to a still render of the figure.
+  final Widget? loading;
 
   /// Whether the idle clip plays (breathing, weight shift). Off with reduced
   /// motion: the character then holds the first frame of the idle pose.
@@ -75,6 +96,10 @@ class Avatar3dView extends StatefulWidget {
   /// Tests and the preview tools set this to force the 2D fallback.
   @visibleForTesting
   static bool debugDisable3d = false;
+
+  /// Whether 3D is switched off (tests, preview tools): callers that build
+  /// their own 3D sets use the same switch.
+  static bool get disabled => debugDisable3d;
 
   @override
   State<Avatar3dView> createState() => _Avatar3dViewState();
@@ -170,7 +195,12 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       _fail(e, null);
       return;
     }
+    widget.stage?.addListener(_stageChanged);
     unawaited(_load());
+  }
+
+  void _stageChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -191,6 +221,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
 
   @override
   void dispose() {
+    widget.stage?.removeListener(_stageChanged);
     try {
       _scene?.dispose();
     } catch (_) {}
@@ -245,6 +276,8 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       );
     }
     scene.environmentIntensity = _Lighting.ambient;
+    // A stage brings its own environment and shadows.
+    if (widget.stage != null) return;
     if (_Lighting.studioEnvironment) unawaited(_useStudioEnvironment(scene));
     if (widget.framing == Avatar3dFraming.fullBody && _Lighting.groundShadow) {
       unawaited(_addGroundShadow(scene));
@@ -371,6 +404,8 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     final look = _look;
     final watch = Stopwatch()..start();
     try {
+      final stage = widget.stage;
+      if (stage != null && _shown == null) await stage.attach(_scene!);
       final character = await (_characters[look.character] ??= _loadCharacter(
         look.character,
       ));
@@ -505,6 +540,11 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     }
     _applyLook();
     final c = _shown;
+    final stage = widget.stage;
+    if (stage != null) {
+      stage.tick(dt, c?.root, reducedMotion: _reduced);
+      return;
+    }
     if (c == null) return;
     final yaw = Avatar3dView.yawAt(
       seconds: _time,
@@ -523,7 +563,8 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   double get _fullBodyCenterY => (_eyeY + 0.18) / 2 - 0.01;
 
   Camera get _camera =>
-      _Lighting.debugFace && widget.framing == Avatar3dFraming.fullBody
+      widget.stage?.camera ??
+      (_Lighting.debugFace && widget.framing == Avatar3dFraming.fullBody
       ? PerspectiveCamera(
           position: vm.Vector3(-0.25, _eyeY, -0.75),
           target: vm.Vector3(0, _eyeY - 0.06, 0),
@@ -542,7 +583,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
             target: vm.Vector3(0, _eyeY - 0.07, 0),
             fovRadiansY: 24 * math.pi / 180,
           ),
-        };
+        });
 
   Widget _fallback2d() {
     final custom = widget.fallback;
@@ -556,6 +597,8 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   /// A still render of the 3D character while the models load (a second or
   /// two on a mid-range phone), so the spot is never empty.
   Widget _loadingImage() {
+    final custom = widget.loading;
+    if (custom != null) return custom;
     Widget image = Image.asset(
       _look.fallbackAsset,
       fit: BoxFit.contain,

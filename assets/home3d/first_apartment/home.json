@@ -1,0 +1,168 @@
+{
+ "id": "first_apartment",
+ "name": "First apartment",
+ "room": {
+  "backdrop": "assets/home3d/first_apartment/room.jpg",
+  "environment": "assets/home3d/first_apartment/room_env.png",
+  "camera": {
+   "position": [
+    2.5,
+    1.6,
+    0.6
+   ],
+   "target": [
+    2.55,
+    0.98,
+    -2.9
+   ],
+   "fovY": 64.0
+  }
+ },
+ "avatar": {
+  "position": [
+   1.8,
+   0.0,
+   -1.5
+  ],
+  "lookAt": [
+   2.5,
+   1.6,
+   0.6
+  ]
+ },
+ "tv": {
+  "center": [
+   3.78,
+   0.9041,
+   -3.546
+  ],
+  "width": 0.77,
+  "height": 0.434,
+  "yaw": 0.0
+ },
+ "slots": {
+  "laptop": {
+   "position": [
+    2.08,
+    0.7875,
+    -3.38
+   ],
+   "yaw": 0.0
+  },
+  "monitor": {
+   "position": [
+    2.13,
+    0.7875,
+    -3.6
+   ],
+   "yaw": 0.0
+  },
+  "desk_lamp": {
+   "position": [
+    2.38,
+    0.7875,
+    -3.56
+   ],
+   "yaw": 0.0
+  },
+  "coffee": {
+   "position": [
+    2.55,
+    0.7875,
+    -3.25
+   ],
+   "yaw": 0.3
+  },
+  "takeout": {
+   "position": [
+    1.72,
+    0.7875,
+    -3.42
+   ],
+   "yaw": 0.25
+  },
+  "snack": {
+   "position": [
+    1.22,
+    0.4924,
+    -3.5
+   ],
+   "yaw": 0.4
+  },
+  "bed": {
+   "position": [
+    0.52,
+    0.66,
+    -2.55
+   ],
+   "yaw": 0.35
+  },
+  "plant": {
+   "position": [
+    1.82,
+    1.0,
+    -3.73
+   ],
+   "yaw": 0.4
+  },
+  "speaker": {
+   "position": [
+    3.52,
+    0.6121,
+    -3.55
+   ],
+   "yaw": 0.0
+  },
+  "controller": {
+   "position": [
+    4.04,
+    0.6121,
+    -3.44
+   ],
+   "yaw": -0.4
+  },
+  "gym_bag": {
+   "position": [
+    4.62,
+    0.0,
+    -3.1
+   ],
+   "yaw": 0.5
+  },
+  "groceries": {
+   "position": [
+    1.25,
+    0.0,
+    -2.45
+   ],
+   "yaw": 0.3
+  }
+ },
+ "street": {
+  "backdrop": "assets/home3d/first_apartment/street.jpg",
+  "environment": "assets/home3d/first_apartment/street_env.png",
+  "camera": {
+   "position": [
+    -2.4,
+    1.65,
+    14.5
+   ],
+   "target": [
+    0.6,
+    2.6,
+    2.5
+   ],
+   "fovY": 52.0
+  },
+  "carFrom": [
+   -17.0,
+   0.0,
+   5.0
+  ],
+  "carTo": [
+   0.8,
+   0.0,
+   5.0
+  ]
+ }
+}

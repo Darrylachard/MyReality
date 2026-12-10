@@ -15,8 +15,8 @@ import 'story_state.dart';
 import 'pay_statement_sheet.dart';
 import 'daily_progress.dart';
 import 'daily_recap_dialog.dart';
-import 'life_scene.dart';
 import 'life_feedback.dart';
+import '../home3d/home_room.dart';
 import 'shop_catalog.dart';
 import 'shop_view.dart';
 
@@ -47,6 +47,9 @@ class _PrototypePageState extends State<PrototypePage>
   AvatarReaction reaction = AvatarReaction.neutral;
   int reactionEvent = 0;
   String? reactionCaption;
+
+  /// Set when takeout was just bought: Home plays the delivery once.
+  bool pendingDelivery = false;
   Timer? timer;
   Timer? reactionTimer;
   StoryState get data => repository!.state;
@@ -533,11 +536,19 @@ class _PrototypePageState extends State<PrototypePage>
     ),
   );
 
-  Widget _scene() => LifeScene(
-    compact: true,
+  Widget _scene() => HomeRoom(
     avatar: AvatarModel.fromMap(data.avatar),
     customized: data.avatar != null,
     owned: data.owned.toSet(),
+    activeSubscriptions: {
+      for (final s in data.subscriptions)
+        if (!s.paused) s.id,
+    },
+    freshFood: data.freshFood(now).toSet(),
+    playDelivery: pendingDelivery,
+    onDeliveryShown: () {
+      if (mounted && pendingDelivery) setState(() => pendingDelivery = false);
+    },
     onEdit: busy ? null : _avatar,
     reaction: reaction,
     event: reactionEvent,
@@ -607,7 +618,12 @@ class _PrototypePageState extends State<PrototypePage>
     );
     if (!ok || !mounted) return;
     final saved = await _change((s) => s.buyFood(now, item.id));
-    if (saved && mounted) setState(() => tab = 0);
+    if (saved && mounted) {
+      setState(() {
+        tab = 0;
+        pendingDelivery = item.arrival == FoodArrival.delivery;
+      });
+    }
   }
 
   Future<void> _subscribe(ShopItem item) async {

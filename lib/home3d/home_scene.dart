@@ -1,0 +1,225 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+import 'package:vector_math/vector_math.dart' as vm;
+
+import '../prototype/shop_catalog.dart';
+
+/// A fixed camera, in app (Y-up) coordinates.
+class HomeCamera {
+  const HomeCamera(this.position, this.target, this.fovYDegrees);
+  final vm.Vector3 position;
+  final vm.Vector3 target;
+  final double fovYDegrees;
+
+  factory HomeCamera.fromJson(Map<String, dynamic> m) => HomeCamera(
+    _v3(m['position']),
+    _v3(m['target']),
+    (m['fovY'] as num).toDouble(),
+  );
+}
+
+/// One pre-rendered view (the room, or the street outside): a still from
+/// [camera] in [backdrop], and the light around it for 3D objects shown in
+/// front of it.
+class HomeSet {
+  const HomeSet(this.backdrop, this.environment, this.camera);
+  final String backdrop;
+  final String environment;
+  final HomeCamera camera;
+
+  factory HomeSet.fromJson(Map<String, dynamic> m) => HomeSet(
+    m['backdrop'] as String,
+    m['environment'] as String,
+    HomeCamera.fromJson(m['camera'] as Map<String, dynamic>),
+  );
+}
+
+class HomeSlot {
+  const HomeSlot(this.position, this.yaw);
+  final vm.Vector3 position;
+  final double yaw;
+}
+
+/// A home the character lives in: data only (`assets/home3d/<id>/home.json`,
+/// written by the pipeline's `build_homes.py`). No rent and no moving: the
+/// app shows [HomeScene.defaultId].
+class HomeScene {
+  const HomeScene({
+    required this.id,
+    required this.name,
+    required this.room,
+    required this.street,
+    required this.avatarPosition,
+    required this.avatarLookAt,
+    required this.tvCenter,
+    required this.tvWidth,
+    required this.tvHeight,
+    required this.slots,
+    required this.carFrom,
+    required this.carTo,
+  });
+
+  final String id;
+  final String name;
+  final HomeSet room;
+  final HomeSet street;
+  final vm.Vector3 avatarPosition;
+  final vm.Vector3 avatarLookAt;
+  final vm.Vector3 tvCenter;
+  final double tvWidth;
+  final double tvHeight;
+  final Map<String, HomeSlot> slots;
+  final vm.Vector3 carFrom;
+  final vm.Vector3 carTo;
+
+  static const firstApartment = 'first_apartment';
+  static const momsPlace = 'moms_place';
+  static const ids = [firstApartment, momsPlace];
+
+  /// Debug builds only: `--dart-define=MR_HOME=moms_place` shows the other
+  /// starter home (for screenshots). Release builds always use the default.
+  static String get defaultId {
+    const forced = String.fromEnvironment('MR_HOME');
+    return !kReleaseMode && ids.contains(forced) ? forced : firstApartment;
+  }
+
+  factory HomeScene.fromJson(Map<String, dynamic> m) {
+    final tv = m['tv'] as Map<String, dynamic>;
+    final street = m['street'] as Map<String, dynamic>;
+    final avatar = m['avatar'] as Map<String, dynamic>;
+    return HomeScene(
+      id: m['id'] as String,
+      name: m['name'] as String,
+      room: HomeSet.fromJson(m['room'] as Map<String, dynamic>),
+      street: HomeSet.fromJson(street),
+      avatarPosition: _v3(avatar['position']),
+      avatarLookAt: _v3(avatar['lookAt']),
+      tvCenter: _v3(tv['center']),
+      tvWidth: (tv['width'] as num).toDouble(),
+      tvHeight: (tv['height'] as num).toDouble(),
+      slots: {
+        for (final e in (m['slots'] as Map<String, dynamic>).entries)
+          e.key: HomeSlot(
+            _v3((e.value as Map<String, dynamic>)['position']),
+            ((e.value as Map<String, dynamic>)['yaw'] as num).toDouble(),
+          ),
+      },
+      carFrom: _v3(street['carFrom']),
+      carTo: _v3(street['carTo']),
+    );
+  }
+
+  static final _cache = <String, Future<HomeScene>>{};
+
+  static Future<HomeScene> load(String id, {AssetBundle? bundle}) =>
+      _cache[id] ??= (bundle ?? rootBundle)
+          .loadString('assets/home3d/$id/home.json')
+          .then((s) => HomeScene.fromJson(jsonDecode(s) as Map<String, dynamic>))
+          .catchError((Object e) {
+            _cache.remove(id);
+            throw e;
+          });
+}
+
+/// home.json holds glTF coordinates (right-handed, Y up). flutter_scene's
+/// importer bakes models into its native space by negating Z, so positions
+/// are mirrored the same way here.
+vm.Vector3 _v3(Object? list) {
+  final l = (list as List).cast<num>();
+  return vm.Vector3(l[0].toDouble(), l[1].toDouble(), -l[2].toDouble());
+}
+
+/// One item in the room: [item] is `assets/home3d/items/<item>.glb`.
+class HomePlacement {
+  const HomePlacement(this.item, this.slot);
+  final String item;
+  final String slot;
+
+  @override
+  bool operator ==(Object other) =>
+      other is HomePlacement && other.item == item && other.slot == slot;
+  @override
+  int get hashCode => Object.hash(item, slot);
+  @override
+  String toString() => '$item@$slot';
+}
+
+/// What the room shows for the Story right now. Pure, so it is tested
+/// without 3D: purchases stay, active (not paused) subscriptions show their
+/// object, and food bought today is fresh on the desk.
+class HomeDressing {
+  const HomeDressing({
+    required this.items,
+    required this.tvOn,
+    required this.awayNote,
+  });
+
+  final List<HomePlacement> items;
+
+  /// The TV plays the streaming screen only while streaming is active.
+  final bool tvOn;
+
+  /// Dinner out today: nothing new in the room, just a note.
+  final bool awayNote;
+
+  static HomeDressing of({
+    required Set<String> owned,
+    required Set<String> activeSubscriptions,
+    required Set<String> freshFood,
+  }) {
+    final reward = owned.contains('reward');
+    final items = <HomePlacement>[
+      // The starter laptop moves to the bed once the big display arrives.
+      HomePlacement('laptop', reward ? 'bed' : 'laptop'),
+      if (reward) const HomePlacement('monitor', 'monitor'),
+      if (owned.contains('workspace'))
+        const HomePlacement('desk_lamp', 'desk_lamp'),
+      if (owned.contains('plant')) const HomePlacement('plant', 'plant'),
+      if (activeSubscriptions.contains('music'))
+        const HomePlacement('speaker', 'speaker'),
+      if (activeSubscriptions.contains('gym'))
+        const HomePlacement('gym_bag', 'gym_bag'),
+      if (activeSubscriptions.contains('gaming'))
+        const HomePlacement('controller', 'controller'),
+      for (final food in ShopCatalog.food)
+        if (freshFood.contains(food.id) && foodItem[food.id] != null)
+          HomePlacement(foodItem[food.id]!, foodSlot[food.id]!),
+    ];
+    return HomeDressing(
+      items: items,
+      tvOn: activeSubscriptions.contains('streaming'),
+      awayNote: freshFood.contains('dinner_out'),
+    );
+  }
+
+  /// Food id -> item model. Dinner out has none: it happens elsewhere.
+  static const foodItem = {
+    'coffee': 'coffee',
+    'snack': 'snack',
+    'takeout': 'takeout_bag',
+    'groceries': 'groceries',
+  };
+  static const foodSlot = {
+    'coffee': 'coffee',
+    'snack': 'snack',
+    'takeout': 'takeout',
+    'groceries': 'groceries',
+  };
+
+  /// Every item model the rooms can show (for tests and preloading).
+  static const allItems = [
+    'laptop',
+    'monitor',
+    'desk_lamp',
+    'plant',
+    'speaker',
+    'gym_bag',
+    'controller',
+    'coffee',
+    'snack',
+    'takeout_bag',
+    'groceries',
+  ];
+}

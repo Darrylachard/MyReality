@@ -347,7 +347,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Backup restored.'), findsOneWidget);
       expect(find.textContaining('could not be loaded'), findsNothing);
-      expect(find.text('Rescue'), findsWidgets);
+      expect(find.text('Rescue', skipOffstage: false), findsWidgets);
       expect(box.get(StoryRepository.beforeRestoreKey), unreadable);
     });
   });

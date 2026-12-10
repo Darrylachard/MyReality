@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import '../Avatar/avatar_3d_view.dart';
@@ -112,30 +114,11 @@ class LifeScene extends StatelessWidget {
               ),
               AspectRatio(
                 aspectRatio: 1.4,
-                child: LayoutBuilder(
-                  builder: (context, bounds) => Stack(
-                    children: [
-                      Positioned.fill(
-                        child: Semantics(
-                          label:
-                              'Your room${owned.contains('plant') ? ', desk plant' : ''}${owned.contains('workspace') ? ', upgraded workspace' : ''}${owned.contains('reward') ? ', final workspace reward' : ''}',
-                          image: true,
-                          child: CustomPaint(painter: RoomPainter(owned)),
-                        ),
-                      ),
-                      Positioned(
-                        left: bounds.maxWidth * .13,
-                        bottom: bounds.maxHeight * .075,
-                        child: AvatarWidget(
-                          avatar: avatar,
-                          size: bounds.maxWidth * .42,
-                          animate: true,
-                          reaction: reaction,
-                          event: event,
-                        ),
-                      ),
-                    ],
-                  ),
+                child: LifeRoom2d(
+                  avatar: avatar,
+                  owned: owned,
+                  reaction: reaction,
+                  event: event,
                 ),
               ),
               Padding(
@@ -148,6 +131,49 @@ class LifeScene extends StatelessWidget {
             ],
           ),
         );
+}
+
+/// The 2D room with the animated 2D character: Home's fallback when 3D is
+/// unavailable, and the full-size [LifeScene].
+class LifeRoom2d extends StatelessWidget {
+  const LifeRoom2d({
+    super.key,
+    required this.avatar,
+    required this.owned,
+    this.reaction = AvatarReaction.neutral,
+    this.event = 0,
+  });
+  final AvatarModel avatar;
+  final Set<String> owned;
+  final AvatarReaction reaction;
+  final int event;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) => Stack(
+      children: [
+        Positioned.fill(
+          child: Semantics(
+            label:
+                'Your room${owned.contains('plant') ? ', desk plant' : ''}${owned.contains('workspace') ? ', upgraded workspace' : ''}${owned.contains('reward') ? ', final workspace reward' : ''}',
+            image: true,
+            child: CustomPaint(painter: RoomPainter(owned)),
+          ),
+        ),
+        Positioned(
+          left: bounds.maxWidth * .13,
+          bottom: bounds.maxHeight * .075,
+          child: AvatarWidget(
+            avatar: avatar,
+            size: math.min(bounds.maxWidth * .42, bounds.maxHeight * .7),
+            animate: true,
+            reaction: reaction,
+            event: event,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Original warm-room illustration. Ownership changes the actual furniture.
