@@ -1,5 +1,6 @@
 import '../Avatar/avatar_widget.dart';
 import 'daily_progress.dart';
+import 'shop_catalog.dart';
 import 'story_state.dart';
 
 /// Derived only after a repository commit. Never persisted or replayed on load.
@@ -17,6 +18,24 @@ class LifeFeedback {
       return const LifeFeedback(
         AvatarReaction.purchase,
         'Earned through your work. Now part of your space.',
+      );
+    }
+    final newFood = after.ledger
+        .skip(before.ledger.length)
+        .where((e) => e.category == 'food');
+    if (newFood.isNotEmpty) {
+      final item = ShopCatalog.foodById(newFood.last.id.split(':')[1]);
+      return LifeFeedback(AvatarReaction.purchase, switch (item?.arrival) {
+        FoodArrival.delivery => 'Dinner’s here. You earned it.',
+        FoodArrival.away => 'Back home after a good night out.',
+        _ => 'A small treat, paid by your work.',
+      });
+    }
+    if (after.subscriptions.length > before.subscriptions.length) {
+      final item = ShopCatalog.subscriptionById(after.subscriptions.last.id);
+      return LifeFeedback(
+        AvatarReaction.purchase,
+        '${item?.brand ?? 'Subscription'} is on. Enjoy it.',
       );
     }
     if (after.stubs.length > before.stubs.length) {

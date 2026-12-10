@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+
 import 'daily_progress.dart';
+import 'shop_catalog.dart';
 
 String dateKey(DateTime value) {
   final d = value.toLocal();
@@ -175,6 +177,28 @@ class MoneyEntry {
   );
 }
 
+/// A weekly subscription. Active ones are charged each payday after payroll
+/// and essentials; one Checking can't cover is paused (no debt, Savings
+/// untouched) and retried next payday. Cancelling removes it.
+class Subscription {
+  final String id, since;
+  bool paused;
+  String? lastCharged;
+  Subscription(this.id, this.since, {this.paused = false, this.lastCharged});
+  Map<String, dynamic> toMap() => {
+    'id': id,
+    'since': since,
+    'paused': paused,
+    'lastCharged': lastCharged,
+  };
+  factory Subscription.fromMap(Map m) => Subscription(
+    m['id'],
+    m['since'],
+    paused: m['paused'] ?? false,
+    lastCharged: m['lastCharged'],
+  );
+}
+
 /// Persist the entire command result in one Hive value. Ledger balances are
 /// derived; a purchase, transfer or payroll cannot commit only half its state.
 class StoryState {
@@ -192,6 +216,7 @@ class StoryState {
   List<PayStub> stubs = [];
   List<MoneyEntry> ledger = [];
   List<String> owned = [];
+  List<Subscription> subscriptions = [];
   List<String> legacyDays = [];
   int? legacyStatement;
   int arrears = 0;
@@ -458,6 +483,8 @@ class StoryState {
         );
       }
       arrears = math.min(32000, due - paid);
+      // The final settlement at Story end charges nothing new.
+      if (end.isBefore(finishDate)) _billSubscriptions(dateKey(end));
       final past = scheduledDays.where((d) => d.isBefore(end)).toList();
       final units = past.fold<double>(
         0,
@@ -519,10 +546,126 @@ class StoryState {
     );
   }
 
-  static const products = {
-    'plant': ('Desk plant', 3000),
-    'workspace': ('Workspace upgrade', 10000),
-    'reward': ('Final workspace reward', 40000),
+  /// Payday billing, after payroll and essentials. Never touches Savings and
+  /// never creates debt: a subscription Checking can't cover is paused.
+  void _billSubscriptions(String payday) {
+    for (final sub in subscriptions) {
+      final item = ShopCatalog.subscriptionById(sub.id);
+      if (item == null || sub.lastCharged == payday) continue;
+      if (arrears == 0 && available >= item.cents) {
+        ledger.add(
+          MoneyEntry(
+            'sub:${sub.id}:$payday',
+            payday,
+            '${item.brand} weekly',
+            'checking',
+            'subscription',
+            -item.cents,
+          ),
+        );
+        sub.paused = false;
+        sub.lastCharged = payday;
+      } else {
+        ledger.add(
+          MoneyEntry(
+            'pause:${sub.id}:$payday',
+            payday,
+            '${item.brand} paused: not enough on payday',
+            'checking',
+            'notice',
+            0,
+          ),
+        );
+        sub.paused = true;
+      }
+    }
+  }
+
+  Subscription? subscription(String id) {
+    for (final s in subscriptions) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  /// When active subscriptions are next charged, or null when no regular
+  /// payday is left (the final settlement charges nothing).
+  DateTime? get nextSubscriptionCharge =>
+      started && nextPayday.isBefore(finishDate) ? nextPayday : null;
+
+  /// Subscribe: the first week is charged now, from Available.
+  void subscribe(DateTime now, String id) {
+    final item = ShopCatalog.subscriptionById(id);
+    if (!started || item == null || subscription(id) != null) {
+      throw StateError('Subscription unavailable');
+    }
+    if (ended(now)) throw StateError('Your Story has finished');
+    if (available < item.cents || arrears > 0) {
+      throw StateError('Not enough available money after essentials');
+    }
+    final day = dateKey(now);
+    ledger.add(
+      MoneyEntry(
+        'sub:$id:$day:start',
+        day,
+        '${item.brand} first week',
+        'checking',
+        'subscription',
+        -item.cents,
+      ),
+    );
+    subscriptions.add(Subscription(id, day, lastCharged: day));
+  }
+
+  /// Cancel any time. The current week is not refunded.
+  void cancelSubscription(DateTime now, String id) {
+    final sub = subscription(id);
+    final item = ShopCatalog.subscriptionById(id);
+    if (sub == null || item == null) throw StateError('Not subscribed');
+    subscriptions.remove(sub);
+    ledger.add(
+      MoneyEntry(
+        'cancel:$id:${ledger.length}',
+        dateKey(now),
+        '${item.brand} cancelled',
+        'checking',
+        'notice',
+        0,
+      ),
+    );
+  }
+
+  /// One-time food or treat, paid from Available.
+  void buyFood(DateTime now, String id) {
+    final item = ShopCatalog.foodById(id);
+    if (!started || item == null) throw StateError('Item unavailable');
+    if (available < item.cents || arrears > 0) {
+      throw StateError('Not enough available money after essentials');
+    }
+    ledger.add(
+      MoneyEntry(
+        'food:$id:${ledger.length}',
+        dateKey(now),
+        item.title,
+        'checking',
+        'food',
+        -item.cents,
+      ),
+    );
+  }
+
+  /// Food bought today, oldest first. It is "fresh" in the room for that day
+  /// only (visual state; nothing is stored beyond the ledger entry).
+  List<String> freshFood(DateTime now) {
+    final today = dateKey(now);
+    return [
+      for (final e in ledger)
+        if (e.category == 'food' && e.day == today) e.id.split(':')[1],
+    ];
+  }
+
+  static final products = {
+    for (final item in ShopCatalog.home) item.id: (item.name, item.cents),
   };
   void buy(DateTime now, String id) {
     final product = products[id];
@@ -583,6 +726,8 @@ class StoryState {
     'stubs': stubs.map((p) => p.toMap()).toList(),
     'ledger': ledger.map((e) => e.toMap()).toList(),
     'owned': owned,
+    // Added Dec 2026; optional on load, so older saves and backups still work.
+    'subs': subscriptions.map((s) => s.toMap()).toList(),
     'legacyDays': legacyDays,
     'legacyStatement': legacyStatement,
   };
@@ -608,6 +753,9 @@ class StoryState {
           .map((e) => MoneyEntry.fromMap(e))
           .toList()
       ..owned = List<String>.from(m['owned'])
+      ..subscriptions = ((m['subs'] as List?) ?? const [])
+          .map((e) => Subscription.fromMap(e as Map))
+          .toList()
       ..legacyDays = List<String>.from(m['legacyDays'])
       ..legacyStatement = m['legacyStatement'];
   }
