@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projects/prototype/backup_restore.dart';
+import 'package:projects/prototype/debug_fixtures.dart';
 import 'package:projects/prototype/life_feedback.dart';
 import 'package:projects/prototype/shop_catalog.dart';
 import 'package:projects/prototype/story_state.dart';
@@ -289,6 +290,16 @@ void main() {
       LifeFeedback.between(before2, s, '2026-10-05')!.caption,
       'Reelnest is on. Enjoy it.',
     );
+  });
+
+  test('debug fixtures build valid Stories', () {
+    expect(debugFixture('shop')!.story.available, greaterThan(0));
+    expect(debugFixture('tv')!.story.subscriptions.length, 4);
+    expect(
+      debugFixture('paused')!.story.subscriptions.every((s) => s.paused),
+      isTrue,
+    );
+    expect(debugFixture('nope'), isNull);
   });
 
   group('save format', () {

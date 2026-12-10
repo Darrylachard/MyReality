@@ -9,12 +9,33 @@ import 'package:projects/Avatar/premium_avatar.dart';
 import 'Avatar/avatar_model.dart';
 import 'Avatar/avatar_widget.dart';
 import 'account_progress.dart';
+import 'prototype/debug_fixtures.dart';
 import 'prototype/prototype_page.dart';
+import 'prototype/story_repository.dart';
 import 'design/reality_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Hive.initFlutter();
+  final fixture = debugFixture(debugFixtureName);
+  if (fixture != null) {
+    // Debug-only sample data in its own box; 'account' is never opened.
+    final box = await Hive.openBox<dynamic>('fixture_$debugFixtureName');
+    await box.clear();
+    await box.put(StoryRepository.key, fixture.story.toMap());
+    await box.flush();
+    runApp(
+      MaterialApp(
+        title: 'MyReality',
+        theme: RealityTheme.dark,
+        home: PrototypePage(
+          now: () => fixture.now,
+          boxName: 'fixture_$debugFixtureName',
+        ),
+      ),
+    );
+    return;
+  }
   await Hive.openBox<dynamic>('account');
   runApp(const MyApp());
 }

@@ -97,6 +97,33 @@ Map<String, dynamic> _endedStory() {
   return s.toMap();
 }
 
+/// Active Story with two subscriptions that paused on the second payday (no
+/// work that week, everything moved to Savings) and a takeout on payday 1.
+/// Viewed on payday 2, Monday Nov 16.
+Map<String, dynamic> _shopStory() {
+  final start = DateTime(2026, 11, 2);
+  final s = StoryState()
+    ..begin(
+      start,
+      name: 'Build my app',
+      outcome: 'Working prototype',
+      reason: '',
+      minutes: 120,
+      nextMonday: false,
+    );
+  for (var i = 0; i < 5; i++) {
+    s.record(addDays(start, i), 120, 'Session', '');
+  }
+  final payday = DateTime(2026, 11, 9);
+  s.settle(payday);
+  s.subscribe(payday, 'streaming');
+  s.subscribe(payday, 'gym');
+  s.buyFood(payday, 'takeout');
+  s.transfer(payday, s.available, toSavings: true);
+  s.settle(DateTime(2026, 11, 16));
+  return s.toMap();
+}
+
 void main() {
   setUp(() async {
     await Hive.openBox<dynamic>('account', bytes: Uint8List(0));
@@ -137,6 +164,26 @@ void main() {
 
     check(screen);
     return failures;
+  }
+
+  /// Scrolls the Shop list back up to its section chips and picks [section].
+  Future<void> showSection(WidgetTester tester, String section) async {
+    final chip = find.widgetWithText(ChoiceChip, section);
+    await tester.scrollUntilVisible(
+      chip,
+      -300,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('shop')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+      maxScrolls: 100,
+    );
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
   }
 
   /// Scrolls the current tab's list to the end in steps, checking each
@@ -235,6 +282,12 @@ void main() {
       await tester.pumpAndSettle();
       check('$label $tab');
       await scrollThrough(tester, check, '$label $tab');
+      if (tab != 'Shop') continue;
+      for (final section in ['Subscriptions', 'Home', 'Food & treats']) {
+        await showSection(tester, section);
+        check('$label Shop $section');
+        await scrollThrough(tester, check, '$label Shop $section');
+      }
     }
     await tester.pumpWidget(const SizedBox());
     return failures;
@@ -270,6 +323,15 @@ void main() {
       );
       failures.addAll(
         await runPrototype(tester, c, 'Ended', ended, DateTime(2026, 11, 9)),
+      );
+      failures.addAll(
+        await runPrototype(
+          tester,
+          c,
+          'Paused subscriptions',
+          _shopStory(),
+          DateTime(2026, 11, 16),
+        ),
       );
       failures.addAll(
         await pumpCase(
@@ -505,7 +567,7 @@ void main() {
       }
     }
 
-    // Purchase confirmation (cancelled with "Keep saving"; nothing bought).
+    // Shop confirmations, each cancelled; nothing is bought.
     await tester.tap(
       find.descendant(
         of: find.byType(NavigationBar),
@@ -513,6 +575,32 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    Future<void> openAndCancel(
+      String section,
+      String button,
+      String where,
+    ) async {
+      await showSection(tester, section);
+      final enabled = find.ancestor(
+        of: find.text(button),
+        matching: find.byWidgetPredicate(
+          (w) => w is ButtonStyleButton && w.onPressed != null,
+        ),
+      );
+      if (enabled.evaluate().isEmpty) return; // e.g. ended Story
+      await tester.ensureVisible(enabled.first);
+      await tester.pumpAndSettle();
+      await tester.tap(enabled.first);
+      await tester.pumpAndSettle();
+      check('$label $where');
+      await scrollIn(inside(AlertDialog), '$label $where');
+      await closeTop(find.byType(AlertDialog));
+    }
+
+    await openAndCancel('Food & treats', 'Buy', 'food purchase confirmation');
+    await openAndCancel('Subscriptions', 'Subscribe', 'subscribe confirmation');
+    await openAndCancel('Subscriptions', 'Cancel', 'cancel subscription');
+    await showSection(tester, 'Home');
     final review = find.text('Review purchase');
     if (review.evaluate().isEmpty) {
       await reveal(tester, review);
@@ -591,6 +679,16 @@ void main() {
           active,
           DateTime(2026, 11, 9),
           active: true,
+        ),
+      );
+      failures.addAll(
+        await runOverlays(
+          tester,
+          c,
+          'Paused subscriptions',
+          _shopStory(),
+          DateTime(2026, 11, 16),
+          active: false,
         ),
       );
       failures.addAll(

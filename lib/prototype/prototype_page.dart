@@ -17,14 +17,23 @@ import 'daily_progress.dart';
 import 'daily_recap_dialog.dart';
 import 'life_scene.dart';
 import 'life_feedback.dart';
+import 'shop_catalog.dart';
+import 'shop_view.dart';
 
 String dollars(int cents) =>
     NumberFormat.currency(symbol: r'$', decimalDigits: 2).format(cents / 100);
 String shortDate(DateTime date) => DateFormat('MMM d').format(date);
 
 class PrototypePage extends StatefulWidget {
-  const PrototypePage({super.key, this.now = DateTime.now});
+  const PrototypePage({
+    super.key,
+    this.now = DateTime.now,
+    this.boxName = 'account',
+  });
   final DateTime Function() now;
+
+  /// Always 'account' except for debug-only fixtures (see debug_fixtures).
+  final String boxName;
   @override
   State<PrototypePage> createState() => _PrototypePageState();
 }
@@ -53,7 +62,7 @@ class _PrototypePageState extends State<PrototypePage>
 
   Future<void> _load() async {
     try {
-      repository = StoryRepository(Hive.box<dynamic>('account'));
+      repository = StoryRepository(Hive.box<dynamic>(widget.boxName));
       await _change((_) {});
     } catch (e) {
       if (mounted) {
@@ -112,7 +121,17 @@ class _PrototypePageState extends State<PrototypePage>
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Not saved: $e')));
+        ).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Not saved: ${switch (e) {
+                StateError(:final message) => message,
+                ArgumentError(:final message) => '$message',
+                _ => '$e',
+              }}',
+            ),
+          ),
+        );
       }
       return false;
     } finally {
@@ -530,25 +549,94 @@ class _PrototypePageState extends State<PrototypePage>
             ? 'Room to grow.'
             : 'Your space'),
   );
-  Widget shop() => page([
-    panel('Shop', [line('Available in Checking', dollars(data.available))]),
-    for (final p in StoryState.products.entries)
-      panel(p.value.$1, [
-        Text(dollars(p.value.$2)),
-        const SizedBox(height: 8),
-        if (p.key == 'reward')
-          const Text(
-            r'Unlock: cycle complete · deliverable done · 80% progress · $400 saved',
+  Widget shop() => ShopView(
+    data: data,
+    busy: busy,
+    now: now,
+    onBuyFood: _buyFood,
+    onSubscribe: _subscribe,
+    onCancel: _cancelSubscription,
+    onBuyHome: _buy,
+  );
+
+  /// Same "review, then confirm" pattern as the home items.
+  Future<bool> _confirm({
+    required String title,
+    required List<String> lines,
+    required String yes,
+    String no = 'Not now',
+  }) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          scrollable: true,
+          title: Text(title),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final l in lines)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(l),
+                ),
+            ],
           ),
-        const SizedBox(height: 12),
-        FilledButton.tonal(
-          onPressed: busy || !data.started || data.owned.contains(p.key)
-              ? null
-              : () => _buy(p.key),
-          child: Text(data.owned.contains(p.key) ? 'Owned' : 'Review purchase'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: Text(no),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: Text(yes),
+            ),
+          ],
         ),
-      ]),
-  ]);
+      ) ==
+      true;
+
+  Future<void> _buyFood(ShopItem item) async {
+    final ok = await _confirm(
+      title: '${item.brand ?? item.name}, ${dollars(item.cents)}',
+      lines: [
+        if (item.brand != null) item.name,
+        'From Checking. Available after: ${dollars(data.available - item.cents)}',
+      ],
+      yes: 'Buy',
+    );
+    if (!ok || !mounted) return;
+    final saved = await _change((s) => s.buyFood(now, item.id));
+    if (saved && mounted) setState(() => tab = 0);
+  }
+
+  Future<void> _subscribe(ShopItem item) async {
+    final next = data.nextSubscriptionCharge;
+    final ok = await _confirm(
+      title: 'Subscribe to ${item.brand}?',
+      lines: [
+        '${dollars(item.cents)} now, then ${dollars(item.cents)} each payday${next == null ? '' : ' (next: ${shortDate(next)})'}.',
+        'Not enough on payday? It pauses. No debt, Savings untouched.',
+        'Cancel any time.',
+      ],
+      yes: 'Subscribe',
+    );
+    if (!ok || !mounted) return;
+    final saved = await _change((s) => s.subscribe(now, item.id));
+    if (saved && mounted) setState(() => tab = 0);
+  }
+
+  Future<void> _cancelSubscription(ShopItem item) async {
+    final ok = await _confirm(
+      title: 'Cancel ${item.brand}?',
+      lines: const ['No more charges. This week is not refunded.'],
+      yes: 'Cancel subscription',
+      no: 'Keep it',
+    );
+    if (ok && mounted) {
+      await _change((s) => s.cancelSubscription(now, item.id));
+    }
+  }
 
   Widget account() => page([
     panel('Checking', [
@@ -627,6 +715,8 @@ class _PrototypePageState extends State<PrototypePage>
         ],
       ),
     ]),
+    SubscriptionsPanel(data: data, busy: busy, onCancel: _cancelSubscription),
+    SpendingPanel(data: data),
     panel('Recent transactions', [
       if (data.ledger.isEmpty) const Text('No transactions yet'),
       for (final e in data.ledger.reversed.take(30))
@@ -635,7 +725,9 @@ class _PrototypePageState extends State<PrototypePage>
           title: Text(e.title),
           subtitle: Text('${e.day} · ${e.account}'),
           trailing: Text(
-            '${e.cents >= 0 ? '+' : '−'}${dollars(e.cents.abs())}',
+            e.cents == 0
+                ? '—'
+                : '${e.cents > 0 ? '+' : '−'}${dollars(e.cents.abs())}',
           ),
         ),
     ]),
@@ -874,7 +966,7 @@ class _PrototypePageState extends State<PrototypePage>
     try {
       final at = now;
       if (unreadable) {
-        final box = Hive.box<dynamic>('account');
+        final box = Hive.box<dynamic>(widget.boxName);
         await StoryRepository.writeRestore(box, at, backup);
         restored = true;
         repository = StoryRepository(box);
@@ -914,7 +1006,7 @@ class _PrototypePageState extends State<PrototypePage>
         child: Text(
           'One Story. Monday–Friday. Weekends are rest. Record real coding work; repeating a save cannot multiply earnings.\n\n'
           'Calendar-week paychecks use fixed 2026 Ontario simulation rules. The final partial week settles when the 21-day Story ends.\n\n'
-          'This first build uses one bundled essentials bill, one raise and three visual items. Flexible schedules, forecasts, Story revisions and multiple Stories come later.\n\n'
+          'This build uses one bundled essentials bill, one raise, food and treats, weekly subscriptions and three home items. Flexible schedules, forecasts, Story revisions and multiple Stories come later.\n\n'
           'Everything is saved locally. Your original account data remains intact.',
         ),
       ),

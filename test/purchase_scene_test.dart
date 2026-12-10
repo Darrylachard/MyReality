@@ -41,6 +41,8 @@ void main() {
       expect(find.bySemanticsLabel('Your room'), findsOneWidget);
       await tester.tap(find.text('Shop'));
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Home'));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.text('Review purchase').first,
         200,
