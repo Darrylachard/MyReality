@@ -318,6 +318,12 @@ class StoryState {
   /// Story-only: "Life happens" pause days (date key → reason).
   Map<String, String> pauses = {};
   Map<String, dynamic>? avatar;
+
+  /// Life state (kept across Stories): reminder settings (see reminders.dart)
+  /// and the user's dream goal.
+  Map<String, dynamic> reminders = {};
+  String dream = '';
+  String dreamReward = '';
   List<WorkEntry> work = [];
   List<PayStub> stubs = [];
   List<MoneyEntry> ledger = [];
@@ -1377,6 +1383,9 @@ class StoryState {
     'done': deliverableDone,
     'raise': raisedFrom,
     'avatar': avatar,
+    'reminders': reminders,
+    'dream': dream,
+    'dreamReward': dreamReward,
     'arrears': arrears,
     'work': work.map((e) => e.toMap()).toList(),
     'stubs': stubs.map((p) => p.toMap()).toList(),
@@ -1434,6 +1443,11 @@ class StoryState {
       ..avatar = m['avatar'] == null
           ? null
           : Map<String, dynamic>.from(m['avatar'])
+      ..reminders = Map<String, dynamic>.from(
+        (m['reminders'] as Map?) ?? const {},
+      )
+      ..dream = (m['dream'] as String?) ?? ''
+      ..dreamReward = (m['dreamReward'] as String?) ?? ''
       ..arrears = m['arrears']
       ..work = (m['work'] as List).map((e) => WorkEntry.fromMap(e)).toList()
       ..stubs = (m['stubs'] as List).map((e) => PayStub.fromMap(e)).toList()

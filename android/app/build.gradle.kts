@@ -7,10 +7,14 @@ plugins {
 
 android {
     namespace = "com.darryl.myreality"
-    compileSdk = flutter.compileSdkVersion
+    // 37: flutter_local_notifications 23 compiles against it. Compile-only;
+    // targetSdk (runtime behaviour) is unchanged.
+    compileSdk = 37
     ndkVersion = "28.2.13676358"
 
     compileOptions {
+        // Needed by flutter_local_notifications (scheduled reminders).
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
@@ -43,4 +47,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

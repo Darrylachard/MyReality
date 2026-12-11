@@ -25,6 +25,9 @@ import 'homes.dart';
 import 'housing_view.dart';
 import 'activities.dart';
 import 'plan_views.dart';
+import 'notification_scheduler.dart';
+import 'reminder_views.dart';
+import 'reminders.dart';
 
 String dollars(int cents) =>
     NumberFormat.currency(symbol: r'$', decimalDigits: 2).format(cents / 100);
@@ -35,8 +38,12 @@ class PrototypePage extends StatefulWidget {
     super.key,
     this.now = DateTime.now,
     this.boxName = 'account',
+    this.notifications = const NoNotifications(),
   });
   final DateTime Function() now;
+
+  /// Local reminders (the real scheduler only in the real app).
+  final NotificationScheduler notifications;
 
   /// Always 'account' except for debug-only fixtures (see debug_fixtures).
   final String boxName;
@@ -102,7 +109,38 @@ class _PrototypePageState extends State<PrototypePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) {
+      _refresh();
+      // Opening the app restarts the reminder back-off.
+      _reschedule();
+    }
+  }
+
+  ReminderSettings get _reminders =>
+      ReminderSettings.fromMap(data.reminders);
+
+  void _reschedule() {
+    if (repository == null || loadError != null) return;
+    widget.notifications.replaceAll(
+      ReminderPlanner.plan(data, now, _reminders),
+    );
+  }
+
+  Future<void> _enableReminders() async {
+    if (!await confirmReminders(context) || !mounted) return;
+    final allowed = await widget.notifications.requestPermission();
+    if (!mounted) return;
+    if (!allowed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Notifications are off for MyReality in phone settings.'),
+        ),
+      );
+      return;
+    }
+    await _change(
+      (s) => s.reminders = _reminders.copyWith(enabled: true).toMap(),
+    );
   }
 
   Future<bool> _change(
@@ -115,6 +153,7 @@ class _PrototypePageState extends State<PrototypePage>
       final before = data;
       await repository!.update(at ?? now, command);
       final feedback = LifeFeedback.between(before, data, dateKey(at ?? now));
+      _reschedule();
       if (mounted) {
         setState(() {
           if (feedback != null) {
@@ -980,6 +1019,12 @@ class _PrototypePageState extends State<PrototypePage>
     SubscriptionsPanel(data: data, busy: busy, onCancel: _cancelSubscription),
     PastStoriesPanel(data: data, onOpen: _openPast),
     SpendingPanel(data: data),
+    ReminderSettingsPanel(
+      settings: _reminders,
+      busy: busy,
+      onEnable: _enableReminders,
+      onChanged: (r) => _change((s) => s.reminders = r.toMap()),
+    ),
     panel('Recent transactions', [
       if (data.ledger.isEmpty) const Text('No transactions yet'),
       for (final e in data.ledger.reversed.take(30))

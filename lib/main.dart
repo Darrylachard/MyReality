@@ -10,6 +10,8 @@ import 'Avatar/avatar_model.dart';
 import 'Avatar/avatar_widget.dart';
 import 'account_progress.dart';
 import 'prototype/debug_fixtures.dart';
+import 'prototype/notification_scheduler.dart';
+import 'prototype/reminders.dart';
 import 'prototype/prototype_page.dart';
 import 'prototype/story_repository.dart';
 import 'design/reality_theme.dart';
@@ -25,6 +27,23 @@ Future<void> main() async {
     await box.clear();
     await box.put(StoryRepository.key, fixture.story.toMap());
     await box.flush();
+    if (fixtureName == 'notify') {
+      // Debug-only: show sample reminders now, for screenshots.
+      final notices = ReminderPlanner.plan(
+        fixture.story,
+        fixture.now,
+        const ReminderSettings(enabled: true),
+      );
+      final samples = [
+        notices.firstWhere((n) => n.kind == NoticeKind.daily),
+        notices.firstWhere((n) => n.kind == NoticeKind.payday),
+        notices.firstWhere((n) => n.kind == NoticeKind.lastCall),
+      ];
+      final scheduler = LocalNotificationScheduler();
+      if (await scheduler.requestPermission()) {
+        await scheduler.showNow(samples);
+      }
+    }
     runApp(
       MaterialApp(
         title: 'MyReality',
@@ -44,12 +63,14 @@ Future<void> main() async {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  static final _notifications = LocalNotificationScheduler();
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'MyReality',
       theme: RealityTheme.dark,
-      home: const PrototypePage(),
+      home: PrototypePage(notifications: _notifications),
     );
   }
 }

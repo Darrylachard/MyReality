@@ -82,6 +82,12 @@ DebugFixture? debugFixture(String name) {
       return DebugFixture(StoryState(), payday);
     case 'plan': // gym + study + 3 habits, Thursday, today half done
       return DebugFixture(_planStory(), DateTime(2026, 12, 3, 18, 30));
+    case 'notify': // reminders on, rent on hold, payday Monday (previews)
+      final n = debugFixture('plan')!;
+      n.story
+        ..reminders = const {'enabled': true}
+        ..dream = 'Open my own barbershop';
+      return n;
     case 'pause': // Wednesday paused after two good days
     case 'welcome': // Mon done, Tue–Thu missed: Friday is a welcome back
     case 'shields': // 9 Target-Met days in a row: one shield held
