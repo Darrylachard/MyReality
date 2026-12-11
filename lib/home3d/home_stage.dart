@@ -6,6 +6,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../Avatar/avatar_3d_view.dart';
+import 'dream_poster.dart';
 import 'home_scene.dart';
 
 /// Timing of the takeout delivery, in seconds.
@@ -75,7 +76,9 @@ abstract final class MoveInTimeline {
 /// backdrops, with the character, the owned and fresh items, the TV screen
 /// and the delivery car as real 3D in front of them.
 class HomeStage extends Avatar3dStage {
-  HomeStage(this.home, HomeDressing dressing) : _dressing = dressing;
+  HomeStage(this.home, HomeDressing dressing, {String initialDream = ''})
+    : _dressing = dressing,
+      _dream = initialDream;
 
   final HomeScene home;
   HomeDressing _dressing;
@@ -91,6 +94,9 @@ class HomeStage extends Avatar3dStage {
   EnvironmentMap? _streetLight;
   Node? _tv;
   UnlitMaterial? _tvMaterial;
+  String _dream;
+  Node? _poster;
+  int _posterVersion = 0;
   final _tvFrames = <Texture2D>[];
   Node? _car;
   Node? _shadow;
@@ -154,6 +160,7 @@ class HomeStage extends Avatar3dStage {
     // Light for the character and items; the default stays if it fails.
     unawaited(_loadLight());
     unawaited(_loadTv());
+    unawaited(_loadPoster());
     unawaited(_loadShadows());
     if (home.momPosition != null) unawaited(_loadMom());
     _applyDressing();
@@ -220,6 +227,51 @@ class HomeStage extends Avatar3dStage {
       _scene?.environment = showingStreet ? _streetLight! : _roomLight!;
     } catch (e) {
       debugPrint('HomeStage: default light kept. $e');
+    }
+  }
+
+  /// The dream on the wall (empty hides the poster).
+  set dream(String value) {
+    if (value == _dream) return;
+    _dream = value;
+    if (_scene != null) unawaited(_loadPoster());
+  }
+
+  Future<void> _loadPoster() async {
+    final center = home.posterCenter;
+    final version = ++_posterVersion;
+    if (center == null || _dream.trim().isEmpty) {
+      _poster?.visible = false;
+      return;
+    }
+    try {
+      final image = await paintDreamPoster(
+        _dream.trim(),
+        aspect: home.posterWidth / home.posterHeight,
+      );
+      final texture = await Texture2D.fromImage(image, opaque: true);
+      image.dispose();
+      if (version != _posterVersion) return; // a newer dream won
+      final material = UnlitMaterial(colorTexture: texture)
+        ..baseColorTextureTransform = _unmirror;
+      final node =
+          Node(
+              name: 'home.poster',
+              mesh: Mesh(
+                PlaneGeometry(
+                  width: home.posterWidth,
+                  depth: home.posterHeight,
+                ),
+                material,
+              ),
+            )
+            ..rotation = _facing(vm.Vector3(0, 0, 1))
+            ..position = center;
+      if (_poster != null) _roomRoot.remove(_poster!);
+      _poster = node;
+      _roomRoot.add(node);
+    } catch (e) {
+      debugPrint('HomeStage: dream poster unavailable. $e');
     }
   }
 

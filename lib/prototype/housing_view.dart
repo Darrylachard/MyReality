@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../design/reality_theme.dart';
 import 'homes.dart';
+import 'tour_page.dart';
 import 'story_state.dart';
 
 String _dollars(int cents) =>
@@ -365,9 +366,26 @@ class _NextHomeCard extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  FilledButton(
-                    onPressed: ready && !busy ? () => onMove(home) : null,
-                    child: Text(ready ? 'Move' : 'Not yet'),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('tourNext'),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                TourPage(data: data, now: now, home: home),
+                          ),
+                        ),
+                        icon: const Icon(Icons.threed_rotation, size: 18),
+                        label: const Text('Tour'),
+                      ),
+                      FilledButton(
+                        onPressed: ready && !busy ? () => onMove(home) : null,
+                        child: Text(ready ? 'Move' : 'Not yet'),
+                      ),
+                    ],
                   ),
                 ],
               ),

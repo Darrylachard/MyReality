@@ -38,6 +38,14 @@ class DebugFixture {
 }
 
 DebugFixture? debugFixture(String name) {
+  // dream_<fixture>: the same fixture with a dream (poster, Dream card).
+  if (name.startsWith('dream_')) {
+    final f = debugFixture(name.substring(6));
+    f?.story
+      ?..dream = 'Open my own barbershop'
+      ..dreamReward = 'Professional clippers';
+    return f;
+  }
   final start = DateTime(2026, 11, 30); // a Monday
   final payday = DateTime(2026, 12, 7, 18, 30);
   StoryState paidWeek() {

@@ -12,6 +12,7 @@ library;
 import 'dart:math' as math;
 
 import 'homes.dart';
+import 'pace.dart';
 import 'reminder_lines.dart';
 import 'story_state.dart';
 
@@ -81,7 +82,7 @@ class ReminderSettings {
   int get hashCode => toMap().toString().hashCode;
 }
 
-enum NoticeKind { daily, lastCall, payday }
+enum NoticeKind { daily, lastCall, payday, pace }
 
 class PlannedNotice {
   const PlannedNotice(this.id, this.kind, this.at, this.title, this.body);
@@ -157,6 +158,8 @@ class ReminderPlanner {
     }
     final pay = payday(s, now, settings);
     if (pay != null) notices.add(pay);
+    final week = weekly(s, now, settings);
+    if (week != null) notices.add(week);
     notices.sort((a, b) => a.at.compareTo(b.at));
     return notices;
   }
@@ -249,6 +252,32 @@ class ReminderPlanner {
       DateTime(day.year, day.month, day.day, m ~/ 60, m % 60),
       s.homeInfo?.name ?? 'MyReality',
       body,
+    );
+  }
+
+  /// The weekly pace message, next Sunday at the reminder time.
+  static PlannedNotice? weekly(
+    StoryState s,
+    DateTime now,
+    ReminderSettings settings,
+  ) {
+    final pace = Pace.of(s, now);
+    if (pace == null || (pace.weeks == null && !pace.stagnant)) return null;
+    final today = dateOnly(now);
+    var sunday = addDays(today, (7 - today.weekday) % 7);
+    final m = settings.outsideQuiet(settings.minuteOfDay);
+    var at = DateTime(sunday.year, sunday.month, sunday.day, m ~/ 60, m % 60);
+    if (!at.isAfter(now)) {
+      sunday = addDays(sunday, 7);
+      at = DateTime(sunday.year, sunday.month, sunday.day, m ~/ 60, m % 60);
+    }
+    if (!sunday.isBefore(s.finishDate)) return null;
+    return PlannedNotice(
+      140,
+      NoticeKind.pace,
+      at,
+      s.homeInfo?.name ?? 'MyReality',
+      pace.text,
     );
   }
 

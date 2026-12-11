@@ -25,6 +25,8 @@ import 'package:projects/prototype/debug_fixtures.dart';
 import 'package:projects/prototype/pay_statement_sheet.dart';
 import 'package:projects/prototype/prototype_page.dart';
 import 'package:projects/prototype/story_repository.dart';
+import 'package:projects/prototype/tour_page.dart';
+import 'package:projects/prototype/homes.dart';
 import 'package:projects/prototype/story_state.dart';
 
 class _Case {
@@ -1040,6 +1042,48 @@ void main() {
       await tester.pumpAndSettle();
       check('Today dialog');
       await scrollDialog('Today dialog');
+      await tester.pumpWidget(const SizedBox());
+
+      // Dream card with the pace math open, and the next-home tour.
+      final hold = debugFixture('hold')!;
+      hold.story
+        ..dream = 'Open my own barbershop and hire two friends'
+        ..dreamReward = 'Professional clippers';
+      await box.clear();
+      await box.put(StoryRepository.key, hold.story.toMap());
+      failures.addAll(
+        await pumpCase(
+          tester,
+          c,
+          PrototypePage(now: () => hold.now),
+          'Dream card',
+        ),
+      );
+      final paceMath = find.byKey(const ValueKey('paceMath'));
+      await tester.scrollUntilVisible(
+        paceMath,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(paceMath);
+      await tester.pumpAndSettle();
+      check('Dream card with math');
+      await scrollThrough(tester, check, 'Dream card with math');
+      await tester.pumpWidget(const SizedBox());
+      failures.addAll(
+        await pumpCase(
+          tester,
+          c,
+          TourPage(
+            data: hold.story,
+            now: hold.now,
+            home: Homes.byId('studio')!,
+          ),
+          'Next-home tour',
+        ),
+      );
+      await scrollThrough(tester, check, 'Next-home tour');
       await tester.pumpWidget(const SizedBox());
     }
     expect(failures, isEmpty, reason: failures.join('\n'));

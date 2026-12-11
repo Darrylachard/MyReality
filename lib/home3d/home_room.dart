@@ -30,7 +30,11 @@ class HomeRoom extends StatefulWidget {
     this.caption = 'Your space',
     this.playDelivery = false,
     this.onDeliveryShown,
+    this.dream = '',
   });
+
+  /// Shown on a poster on the wall (empty: no poster).
+  final String dream;
 
   final AvatarModel avatar;
   final Set<String> owned;
@@ -106,7 +110,8 @@ class _HomeRoomState extends State<HomeRoom>
       if (!mounted) return;
       setState(() {
         _home = home;
-        _stage = HomeStage(home, _dressing)..addListener(_stageChanged);
+        _stage = HomeStage(home, _dressing, initialDream: widget.dream)
+          ..addListener(_stageChanged);
       });
       _maybeDeliver();
       _maybeMoveIn();
@@ -128,6 +133,7 @@ class _HomeRoomState extends State<HomeRoom>
   void didUpdateWidget(HomeRoom old) {
     super.didUpdateWidget(old);
     _stage?.dressing = _dressing;
+    _stage?.dream = widget.dream;
     if (widget.homeId != old.homeId && _use3d) {
       _stage?.removeListener(_stageChanged);
       _stage?.dispose();

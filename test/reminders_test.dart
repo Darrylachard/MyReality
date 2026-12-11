@@ -29,7 +29,8 @@ StoryState story() => StoryState()
 
 List<String> daily(List<PlannedNotice> plan) => [
   for (final n in plan)
-    if (n.kind != NoticeKind.payday) '${dateKey(n.at)} ${n.kind.name}',
+    if (n.kind == NoticeKind.daily || n.kind == NoticeKind.lastCall)
+      '${dateKey(n.at)} ${n.kind.name}',
 ];
 
 class FakeScheduler implements NotificationScheduler {

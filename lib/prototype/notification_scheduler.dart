@@ -74,11 +74,11 @@ class LocalNotificationScheduler implements NotificationScheduler {
   }
 
   static NotificationDetails _details(PlannedNotice n) => NotificationDetails(
-    android: n.kind == NoticeKind.payday
+    android: n.kind == NoticeKind.payday || n.kind == NoticeKind.pace
         ? const AndroidNotificationDetails(
             'good_news',
             'Good news',
-            channelDescription: 'Payday and moving news',
+            channelDescription: 'Payday, moving news and your weekly pace',
           )
         : const AndroidNotificationDetails(
             'daily',

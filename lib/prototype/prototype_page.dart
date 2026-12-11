@@ -28,6 +28,8 @@ import 'plan_views.dart';
 import 'notification_scheduler.dart';
 import 'reminder_views.dart';
 import 'reminders.dart';
+import 'dream_views.dart';
+import 'pace.dart';
 
 String dollars(int cents) =>
     NumberFormat.currency(symbol: r'$', decimalDigits: 2).format(cents / 100);
@@ -356,6 +358,12 @@ class _PrototypePageState extends State<PrototypePage>
                 const Text('Rest day'),
             ],
           ),
+        DreamCard(
+          dream: data.dream,
+          reward: data.dreamReward,
+          pace: Pace.of(data, now),
+          onEdit: busy ? null : _editDream,
+        ),
         panel(ended ? 'Cycle Complete' : data.title, [
           Text(
             '${shortDate(data.startDate)} – ${shortDate(data.lastDate)} · Review ${shortDate(data.finishDate)}',
@@ -737,6 +745,7 @@ class _PrototypePageState extends State<PrototypePage>
 
   Widget _scene() => HomeRoom(
     homeId: data.home ?? Homes.firstApartment,
+    dream: data.dream,
     playMoveIn: pendingMoveIn,
     onMoveInShown: () {
       if (mounted && pendingMoveIn) setState(() => pendingMoveIn = false);
@@ -1070,6 +1079,20 @@ class _PrototypePageState extends State<PrototypePage>
     ),
   ]);
 
+  Future<void> _editDream() async {
+    final result = await showDialog<(String, String)>(
+      context: context,
+      builder: (_) =>
+          DreamDialog(dream: data.dream, reward: data.dreamReward),
+    );
+    if (result == null || !mounted) return;
+    await _change(
+      (s) => s
+        ..dream = result.$1
+        ..dreamReward = result.$2,
+    );
+  }
+
   Future<void> _begin({String? startHome, String? templateId}) async {
     final next = data.started && data.ended(now);
     final result = await showDialog<Map<String, dynamic>>(
@@ -1078,6 +1101,8 @@ class _PrototypePageState extends State<PrototypePage>
         askStart: data.home == null && startHome == null,
         startHome: startHome,
         templateId: templateId,
+        dream: data.dream,
+        dreamReward: data.dreamReward,
         // The next Story starts from the last one's answers.
         initial: next
             ? {
@@ -1090,8 +1115,11 @@ class _PrototypePageState extends State<PrototypePage>
       ),
     );
     if (result == null || !mounted) return;
-    await _change(
-      (s) => next
+    await _change((s) {
+      s
+        ..dream = result['dream'] ?? s.dream
+        ..dreamReward = result['dreamReward'] ?? s.dreamReward;
+      next
           ? s.startNext(
               now,
               name: result['title'],
@@ -1108,8 +1136,8 @@ class _PrototypePageState extends State<PrototypePage>
               nextMonday: result['nextMonday'],
               startHome: result['startHome'],
               activities: result['activities'],
-            ),
-    );
+            );
+    });
   }
 
   Future<void> _record() async {
@@ -1389,7 +1417,12 @@ class StorySetupDialog extends StatefulWidget {
     this.initial,
     this.startHome,
     this.templateId,
+    this.dream = '',
+    this.dreamReward = '',
   });
+
+  /// The dream so far (carries over between Stories).
+  final String dream, dreamReward;
 
   /// First Story only: ask where the story starts.
   final bool askStart;
@@ -1414,6 +1447,8 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
     text: widget.initial?['outcome'] ?? defaults.$2,
   );
   late final why = TextEditingController(text: widget.initial?['why'] ?? '');
+  late final dream = TextEditingController(text: widget.dream);
+  late final reward = TextEditingController(text: widget.dreamReward);
   late List<Activity> plan = List.of(
     (widget.initial?['activities'] as List<Activity>?) ??
         defaultPlan(widget.templateId),
@@ -1426,6 +1461,8 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
     title.dispose();
     outcome.dispose();
     why.dispose();
+    dream.dispose();
+    reward.dispose();
     super.dispose();
   }
 
@@ -1494,6 +1531,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
               ),
             ),
           const SizedBox(height: 8),
+          DreamFields(dream: dream, reward: reward),
           TextFormField(
             controller: why,
             decoration: const InputDecoration(
@@ -1535,6 +1573,8 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
               'activities': plan,
               'nextMonday': nextMonday,
               'startHome': startHome,
+              'dream': dream.text.trim(),
+              'dreamReward': reward.text.trim(),
             });
           }
         },

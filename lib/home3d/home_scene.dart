@@ -61,6 +61,9 @@ class HomeScene {
     required this.carTo,
     this.momPosition,
     this.momLookAt,
+    this.posterCenter,
+    this.posterWidth = 0,
+    this.posterHeight = 0,
   });
 
   final String id;
@@ -79,6 +82,10 @@ class HomeScene {
   /// Mom's place only: where Mom stands (a background figure, idle only).
   final vm.Vector3? momPosition;
   final vm.Vector3? momLookAt;
+
+  /// The dream poster's spot on the back wall (null: no poster here).
+  final vm.Vector3? posterCenter;
+  final double posterWidth, posterHeight;
 
   static const firstApartment = 'first_apartment';
   static const momsPlace = 'moms_place';
@@ -106,6 +113,7 @@ class HomeScene {
     final street = m['street'] as Map<String, dynamic>;
     final avatar = m['avatar'] as Map<String, dynamic>;
     final mom = m['mom'] as Map<String, dynamic>?;
+    final poster = m['poster'] as Map<String, dynamic>?;
     return HomeScene(
       id: m['id'] as String,
       name: m['name'] as String,
@@ -127,6 +135,9 @@ class HomeScene {
       carTo: _v3(street['carTo']),
       momPosition: mom == null ? null : _v3(mom['position']),
       momLookAt: mom == null ? null : _v3(mom['lookAt']),
+      posterCenter: poster == null ? null : _v3(poster['center']),
+      posterWidth: ((poster?['width'] ?? 0) as num).toDouble(),
+      posterHeight: ((poster?['height'] ?? 0) as num).toDouble(),
     );
   }
 

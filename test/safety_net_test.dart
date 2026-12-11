@@ -243,6 +243,10 @@ void main() {
         Hive.box<dynamic>('account').get(StoryRepository.key),
       );
       expect(saved().pauses, {'2026-11-03': 'Overwhelmed'});
+      await tester.ensureVisible(
+        find.text('Paused · Overwhelmed', skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Paused · Overwhelmed'), findsOneWidget);
       expect(find.text('2 of 3 pause days left'), findsOneWidget);
       await tester.tap(find.text('Undo pause'));
