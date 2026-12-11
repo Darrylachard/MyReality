@@ -30,6 +30,9 @@ import 'reminder_views.dart';
 import 'reminders.dart';
 import 'dream_views.dart';
 import 'pace.dart';
+import 'room_props.dart';
+import 'room_props_views.dart';
+import '../home3d/home_scene.dart' show HomeScene, HomeDressing, PropRequest;
 
 String dollars(int cents) =>
     NumberFormat.currency(symbol: r'$', decimalDigits: 2).format(cents / 100);
@@ -70,6 +73,9 @@ class _PrototypePageState extends State<PrototypePage>
   bool pendingMoveIn = false;
   Timer? timer;
   Timer? reactionTimer;
+
+  /// Activity props (null until loaded, or if the catalogue is missing).
+  PropCatalog? propCatalog;
   StoryState get data => repository!.state;
   DateTime get now => widget.now();
 
@@ -85,6 +91,7 @@ class _PrototypePageState extends State<PrototypePage>
     try {
       repository = StoryRepository(Hive.box<dynamic>(widget.boxName));
       await _change((_) {});
+      unawaited(_loadProps());
     } catch (e) {
       if (mounted) {
         setState(
@@ -92,6 +99,25 @@ class _PrototypePageState extends State<PrototypePage>
               'Your saved data could not be loaded. It has not been reset.\n$e',
         );
       }
+    }
+  }
+
+  /// The room props catalogue arrives after the Story: the Story never waits
+  /// for it. Props the effort earned are then recorded for good (if busy,
+  /// the next change records them; they show either way).
+  Future<void> _loadProps() async {
+    try {
+      final c = await PropCatalog.load();
+      if (!mounted) return;
+      propCatalog = c;
+      final earned = RoomProps.derived(c, data);
+      if (data.started && !data.propsEarned.containsAll(earned)) {
+        await _change((_) {});
+      } else {
+        setState(() {});
+      }
+    } catch (e) {
+      debugPrint('Room props unavailable. $e');
     }
   }
 
@@ -118,8 +144,7 @@ class _PrototypePageState extends State<PrototypePage>
     }
   }
 
-  ReminderSettings get _reminders =>
-      ReminderSettings.fromMap(data.reminders);
+  ReminderSettings get _reminders => ReminderSettings.fromMap(data.reminders);
 
   void _reschedule() {
     if (repository == null || loadError != null) return;
@@ -135,7 +160,9 @@ class _PrototypePageState extends State<PrototypePage>
     if (!allowed) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Notifications are off for MyReality in phone settings.'),
+          content: Text(
+            'Notifications are off for MyReality in phone settings.',
+          ),
         ),
       );
       return;
@@ -153,7 +180,12 @@ class _PrototypePageState extends State<PrototypePage>
     setState(() => busy = true);
     try {
       final before = data;
-      await repository!.update(at ?? now, command);
+      await repository!.update(at ?? now, (s) {
+        command(s);
+        // Props earned by effort are kept for good.
+        final c = propCatalog;
+        if (c != null) s.propsEarned.addAll(RoomProps.derived(c, s));
+      });
       final feedback = LifeFeedback.between(before, data, dateKey(at ?? now));
       _reschedule();
       if (mounted) {
@@ -364,6 +396,7 @@ class _PrototypePageState extends State<PrototypePage>
           pace: Pace.of(data, now),
           onEdit: busy ? null : _editDream,
         ),
+        _propsCard(),
         panel(ended ? 'Cycle Complete' : data.title, [
           Text(
             '${shortDate(data.startDate)} – ${shortDate(data.lastDate)} · Review ${shortDate(data.finishDate)}',
@@ -462,7 +495,11 @@ class _PrototypePageState extends State<PrototypePage>
           final paused = data.paused(date);
           return Semantics(
             label:
-                '${DateFormat('EEEE MMM d').format(date)}, ${paused ? 'Paused' : scheduled ? '${(progress * 100).round()} percent recorded' : 'Rest day'}',
+                '${DateFormat('EEEE MMM d').format(date)}, ${paused
+                    ? 'Paused'
+                    : scheduled
+                    ? '${(progress * 100).round()} percent recorded'
+                    : 'Rest day'}',
             child: Column(
               children: [
                 Text(
@@ -743,9 +780,60 @@ class _PrototypePageState extends State<PrototypePage>
     ),
   );
 
+  /// The activity props to show, most important first.
+  List<PropRequest> get _props {
+    final c = propCatalog;
+    if (c == null || !data.started) return const [];
+    return [
+      for (final p in RoomProps.visible(c, data, now))
+        PropRequest(p.id, p.model, p.slot),
+    ];
+  }
+
+  Widget _propsCard() {
+    final c = propCatalog;
+    if (c == null || !data.started) return const SizedBox.shrink();
+    return FutureBuilder<HomeScene>(
+      future: HomeScene.load(
+        HomeScene.resolve(data.home ?? Homes.firstApartment),
+      ),
+      builder: (context, home) => RoomPropsCard(
+        catalog: c,
+        story: data,
+        waiting: home.hasData
+            ? HomeDressing.placeProps(home.data!, _props).waiting.length
+            : 0,
+        onManage: busy ? null : _manageProps,
+      ),
+    );
+  }
+
+  Future<void> _manageProps() async {
+    final c = propCatalog;
+    if (c == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .8,
+        ),
+        child: RoomPropsSheet(
+          catalog: c,
+          story: data,
+          onToggle: (id, show) => _change(
+            (s) => show ? s.propsHidden.remove(id) : s.propsHidden.add(id),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _scene() => HomeRoom(
     homeId: data.home ?? Homes.firstApartment,
     dream: data.dream,
+    props: _props,
     playMoveIn: pendingMoveIn,
     onMoveInShown: () {
       if (mounted && pendingMoveIn) setState(() => pendingMoveIn = false);
@@ -1082,8 +1170,7 @@ class _PrototypePageState extends State<PrototypePage>
   Future<void> _editDream() async {
     final result = await showDialog<(String, String)>(
       context: context,
-      builder: (_) =>
-          DreamDialog(dream: data.dream, reward: data.dreamReward),
+      builder: (_) => DreamDialog(dream: data.dream, reward: data.dreamReward),
     );
     if (result == null || !mounted) return;
     await _change(

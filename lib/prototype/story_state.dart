@@ -324,6 +324,11 @@ class StoryState {
   Map<String, dynamic> reminders = {};
   String dream = '';
   String dreamReward = '';
+
+  /// Room props earned by effort (kept for good, see room_props.dart) and
+  /// the ones the user chose to hide.
+  Set<String> propsEarned = {};
+  Set<String> propsHidden = {};
   List<WorkEntry> work = [];
   List<PayStub> stubs = [];
   List<MoneyEntry> ledger = [];
@@ -468,10 +473,12 @@ class StoryState {
     final f = fraction(e);
     return welcomeBack(e.day) ? math.min(1.0, f + welcomeBackBonus) : f;
   }
+
   int wageOn(DateTime date) =>
       raisedFrom != null && dateKey(date).compareTo(raisedFrom!) >= 0
       ? 1770
       : 1720;
+
   /// Plan days that count so far: closed ones and today once recorded.
   /// Paused days never count (no penalty, no progress lost).
   List<DateTime> dueDays(DateTime now) => scheduledDays
@@ -1386,6 +1393,8 @@ class StoryState {
     'reminders': reminders,
     'dream': dream,
     'dreamReward': dreamReward,
+    'propsEarned': (propsEarned.toList()..sort()),
+    'propsHidden': (propsHidden.toList()..sort()),
     'arrears': arrears,
     'work': work.map((e) => e.toMap()).toList(),
     'stubs': stubs.map((p) => p.toMap()).toList(),
@@ -1448,6 +1457,12 @@ class StoryState {
       )
       ..dream = (m['dream'] as String?) ?? ''
       ..dreamReward = (m['dreamReward'] as String?) ?? ''
+      ..propsEarned = {
+        for (final id in (m['propsEarned'] as List?) ?? const []) id as String,
+      }
+      ..propsHidden = {
+        for (final id in (m['propsHidden'] as List?) ?? const []) id as String,
+      }
       ..arrears = m['arrears']
       ..work = (m['work'] as List).map((e) => WorkEntry.fromMap(e)).toList()
       ..stubs = (m['stubs'] as List).map((e) => PayStub.fromMap(e)).toList()

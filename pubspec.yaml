@@ -123,6 +123,9 @@ flutter:
     - assets/home3d/one_bedroom/
     - assets/home3d/house/
     - assets/home3d/tv/
+    # Activity props: the catalogue only (the .glb models go through the
+    # build hook like the items).
+    - assets/home3d/props/catalog.json
     # 3D avatar: skin textures and loading images only. The .glb models are
     # converted by hook/build.dart into flutter_scene_generated/ and must
     # not be listed here (that would ship every model twice).

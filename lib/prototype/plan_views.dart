@@ -32,7 +32,9 @@ String activitySummary(Activity a) => a.timed
     ? '${a.minutes} min · ${daysLabel(a.days)}'
     : 'Habit · ${daysLabel(a.days)}';
 
-IconData activityIcon(Activity a) => switch (a.category) {
+IconData activityIcon(Activity a) => categoryIcon(a.category);
+
+IconData categoryIcon(PropCategory c) => switch (c) {
   PropCategory.fitness => Icons.fitness_center,
   PropCategory.tech => Icons.code,
   PropCategory.study => Icons.menu_book_outlined,

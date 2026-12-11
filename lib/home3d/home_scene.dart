@@ -64,7 +64,12 @@ class HomeScene {
     this.posterCenter,
     this.posterWidth = 0,
     this.posterHeight = 0,
+    this.propSlots = const {},
   });
+
+  /// Spots for activity props, by kind (desk, floor, corner, …), best first.
+  /// Each is also in [slots] as `prop.<kind>.<index>`.
+  final Map<String, List<String>> propSlots;
 
   final String id;
   final String name;
@@ -114,6 +119,21 @@ class HomeScene {
     final avatar = m['avatar'] as Map<String, dynamic>;
     final mom = m['mom'] as Map<String, dynamic>?;
     final poster = m['poster'] as Map<String, dynamic>?;
+    final slots = <String, HomeSlot>{
+      for (final e in (m['slots'] as Map<String, dynamic>).entries)
+        e.key: _slot(e.value as Map<String, dynamic>),
+    };
+    final propSlots = <String, List<String>>{};
+    final props = (m['propSlots'] as Map<String, dynamic>?) ?? const {};
+    for (final e in props.entries) {
+      final list = e.value as List;
+      propSlots[e.key] = [
+        for (var i = 0; i < list.length; i++) 'prop.${e.key}.$i',
+      ];
+      for (var i = 0; i < list.length; i++) {
+        slots['prop.${e.key}.$i'] = _slot(list[i] as Map<String, dynamic>);
+      }
+    }
     return HomeScene(
       id: m['id'] as String,
       name: m['name'] as String,
@@ -124,13 +144,8 @@ class HomeScene {
       tvCenter: _v3(tv['center']),
       tvWidth: (tv['width'] as num).toDouble(),
       tvHeight: (tv['height'] as num).toDouble(),
-      slots: {
-        for (final e in (m['slots'] as Map<String, dynamic>).entries)
-          e.key: HomeSlot(
-            _v3((e.value as Map<String, dynamic>)['position']),
-            ((e.value as Map<String, dynamic>)['yaw'] as num).toDouble(),
-          ),
-      },
+      slots: slots,
+      propSlots: propSlots,
       carFrom: _v3(street['carFrom']),
       carTo: _v3(street['carTo']),
       momPosition: mom == null ? null : _v3(mom['position']),
@@ -140,6 +155,9 @@ class HomeScene {
       posterHeight: ((poster?['height'] ?? 0) as num).toDouble(),
     );
   }
+
+  static HomeSlot _slot(Map<String, dynamic> m) =>
+      HomeSlot(_v3(m['position']), (m['yaw'] as num).toDouble());
 
   static final _cache = <String, Future<HomeScene>>{};
 
@@ -163,7 +181,8 @@ vm.Vector3 _v3(Object? list) {
   return vm.Vector3(l[0].toDouble(), l[1].toDouble(), -l[2].toDouble());
 }
 
-/// One item in the room: [item] is `assets/home3d/items/<item>.glb`.
+/// One item in the room: [item] is `assets/home3d/items/<item>.glb`, or
+/// `assets/home3d/<item>.glb` when it has a folder (`props/guitar`).
 class HomePlacement {
   const HomePlacement(this.item, this.slot);
   final String item;
@@ -200,6 +219,8 @@ class HomeDressing {
     required Set<String> owned,
     required Set<String> activeSubscriptions,
     required Set<String> freshFood,
+    HomeScene? home,
+    List<PropRequest> props = const [],
   }) {
     final reward = owned.contains('reward');
     final items = <HomePlacement>[
@@ -219,11 +240,41 @@ class HomeDressing {
         if (freshFood.contains(food.id) && foodItem[food.id] != null)
           HomePlacement(foodItem[food.id]!, foodSlot[food.id]!),
     ];
+    if (home != null) items.addAll(placeProps(home, props).placed);
     return HomeDressing(
       items: items,
       tvOn: activeSubscriptions.contains('streaming'),
       awayNote: freshFood.contains('dinner_out'),
     );
+  }
+
+  /// Puts [props] (most important first) into [home]'s prop spots of their
+  /// kind. What does not fit waits for a bigger home ([PropFit.waiting]).
+  /// Small things (`table`) can also go on a desk; desk things (a monitor,
+  /// a keyboard) never go on a coffee table or nightstand.
+  static PropFit placeProps(HomeScene home, List<PropRequest> props) {
+    final used = <String, int>{};
+    final placed = <HomePlacement>[];
+    final waiting = <PropRequest>[];
+    for (final p in props) {
+      String? spot;
+      for (final kind
+          in p.kind == 'table' ? const ['table', 'desk'] : [p.kind]) {
+        final spots = home.propSlots[kind] ?? const [];
+        final i = used[kind] ?? 0;
+        if (i < spots.length) {
+          spot = spots[i];
+          used[kind] = i + 1;
+          break;
+        }
+      }
+      if (spot != null) {
+        placed.add(HomePlacement(p.model, spot));
+      } else {
+        waiting.add(p);
+      }
+    }
+    return PropFit(placed, waiting);
   }
 
   /// Food id -> item model. Dinner out has none: it happens elsewhere.
@@ -254,4 +305,21 @@ class HomeDressing {
     'takeout_bag',
     'groceries',
   ];
+}
+
+/// An activity prop to show: [model] under assets/home3d/, [kind] of spot.
+class PropRequest {
+  const PropRequest(this.id, this.model, this.kind);
+  final String id;
+  final String model;
+  final String kind;
+
+  @override
+  String toString() => '$id@$kind';
+}
+
+class PropFit {
+  const PropFit(this.placed, this.waiting);
+  final List<HomePlacement> placed;
+  final List<PropRequest> waiting;
 }

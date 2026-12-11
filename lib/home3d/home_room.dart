@@ -31,7 +31,11 @@ class HomeRoom extends StatefulWidget {
     this.playDelivery = false,
     this.onDeliveryShown,
     this.dream = '',
+    this.props = const [],
   });
+
+  /// Activity props to show, most important first (see room_props.dart).
+  final List<PropRequest> props;
 
   /// Shown on a poster on the wall (empty: no poster).
   final String dream;
@@ -79,6 +83,8 @@ class _HomeRoomState extends State<HomeRoom>
     owned: widget.owned,
     activeSubscriptions: widget.activeSubscriptions,
     freshFood: widget.freshFood,
+    home: _home,
+    props: widget.props,
   );
 
   bool get _use3d => !Avatar3dView.disabled && !_failed;

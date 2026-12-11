@@ -46,6 +46,9 @@ DebugFixture? debugFixture(String name) {
       ..dreamReward = 'Professional clippers';
     return f;
   }
+  // props_<category>_<hours>_<home>: room props for that much effort.
+  final props = _propsFixture(name);
+  if (props != null) return props;
   final start = DateTime(2026, 11, 30); // a Monday
   final payday = DateTime(2026, 12, 7, 18, 30);
   StoryState paidWeek() {
@@ -259,4 +262,70 @@ DebugFixture? _housingFixture(String name) {
     return DebugFixture(s, finish);
   }
   return null;
+}
+
+/// Room props: one activity of a category with [hours] recorded (spread
+/// over Nov 30 – Dec 10), in a given home, on Fri Dec 11. `habits` uses
+/// the habits Story instead: `props_habits_<done|missed>_<home>`.
+DebugFixture? _propsFixture(String name) {
+  final parts = name.split('_');
+  if (parts.length < 4 || parts.first != 'props') return null;
+  final home = parts.sublist(3).join('_');
+  if (Homes.byId(home) == null) return null;
+  const template = {
+    'fitness': 'gym',
+    'tech': 'coding',
+    'study': 'study',
+    'business': 'business',
+    'creative': 'creative',
+  };
+  final start = DateTime(2026, 11, 30);
+  final now = DateTime(2026, 12, 11, 18, 30);
+  late StoryState s;
+  if (parts[1] == 'habits') {
+    s = _planStory();
+    final missed = parts[2] == 'missed';
+    for (
+      var d = addDays(start, 4);
+      d.isBefore(dateOnly(now));
+      d = addDays(d, 1)
+    ) {
+      if (!s.scheduled(d)) continue;
+      s.recordDay(
+        d,
+        {
+          'gym': 45,
+          if (!missed) ...{'bed': 1, 'shower': 1, 'water': 1},
+        },
+        'Session',
+        '',
+      );
+    }
+    if (!missed) s.recordDay(now, {'gym': 30, 'bed': 1}, 'Session', '');
+  } else {
+    final id = template[parts[1]];
+    final hours = int.tryParse(parts[2]);
+    if (id == null || hours == null) return null;
+    s = StoryState()
+      ..begin(
+        start,
+        name: 'Keep building',
+        outcome: 'Steady work',
+        reason: 'A better life',
+        nextMonday: false,
+        activities: [_t(id)],
+      );
+    s.avatar = AvatarModel(hairStyle: 'curly', skinTone: 'brown').toMap();
+    final days = [
+      for (var d = start; d.isBefore(dateOnly(now)); d = addDays(d, 1))
+        if (s.scheduled(d)) d,
+    ];
+    final per = (hours * 60 / days.length).ceil();
+    for (final d in days) {
+      s.recordDay(d, {id: per}, 'Session', '');
+    }
+  }
+  s.home = home;
+  if (!s.homesLived.contains(home)) s.homesLived.add(home);
+  return DebugFixture(s, now);
 }

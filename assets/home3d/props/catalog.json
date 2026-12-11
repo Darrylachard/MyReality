@@ -1,0 +1,45 @@
+{
+  "about": "Room props earned by real effort. Add a prop by adding an entry (and its model in assets/home3d/props/). hours: lifetime hours recorded in that category, across Stories. slot: desk, desk_wall, wall, floor, door, corner, open, bed. replaces: the earlier prop it grows from. rule (daily habits only): bed_made, bed_unmade, week_tidy, week_messy, week_thriving.",
+  "props": [
+    { "id": "water_bottle", "category": "fitness", "label": "Water bottle", "slot": "table", "hours": 1 },
+    { "id": "dumbbells", "category": "fitness", "label": "Dumbbells", "slot": "floor", "hours": 4 },
+    { "id": "yoga_mat", "category": "fitness", "label": "Yoga mat", "slot": "floor", "hours": 10 },
+    { "id": "kettlebell", "category": "fitness", "label": "Kettlebell", "slot": "floor", "hours": 18 },
+    { "id": "exercise_ball", "category": "fitness", "label": "Exercise ball", "slot": "corner", "hours": 28 },
+    { "id": "weight_bench", "category": "fitness", "label": "Weight bench", "slot": "open", "hours": 45 },
+
+    { "id": "sticky_notes", "category": "tech", "label": "Sticky notes", "slot": "desk_wall", "hours": 1 },
+    { "id": "mech_keyboard", "category": "tech", "label": "Mechanical keyboard", "slot": "desk", "hours": 4 },
+    { "id": "second_monitor", "category": "tech", "label": "Second monitor", "slot": "desk", "hours": 10, "model": "items/monitor" },
+    { "id": "pc_tower", "category": "tech", "label": "PC tower", "slot": "floor", "hours": 18 },
+    { "id": "circuit_board", "category": "tech", "label": "Side-project board", "slot": "table", "hours": 28 },
+    { "id": "server_shelf", "category": "tech", "label": "Home server shelf", "slot": "corner", "hours": 45 },
+
+    { "id": "notepads", "category": "study", "label": "Notepads", "slot": "table", "hours": 1 },
+    { "id": "book_stack", "category": "study", "label": "Stack of books", "slot": "table", "hours": 4 },
+    { "id": "backpack", "category": "study", "label": "Backpack", "slot": "door", "hours": 10 },
+    { "id": "bookshelf", "category": "study", "label": "Bookshelf", "slot": "corner", "hours": 18 },
+    { "id": "bookshelf_full", "category": "study", "label": "Full bookshelf", "slot": "corner", "hours": 30, "replaces": "bookshelf" },
+    { "id": "chalkboard", "category": "study", "label": "Chalkboard", "slot": "corner", "hours": 45 },
+
+    { "id": "planner", "category": "business", "label": "Planner", "slot": "table", "hours": 1 },
+    { "id": "phone_stand", "category": "business", "label": "Phone stand", "slot": "table", "hours": 4 },
+    { "id": "shipping_boxes", "category": "business", "label": "Orders to ship", "slot": "floor", "hours": 10 },
+    { "id": "ring_light", "category": "business", "label": "Ring light", "slot": "corner", "hours": 18 },
+    { "id": "plan_board", "category": "business", "label": "Plan on the wall", "slot": "wall", "hours": 28 },
+    { "id": "product_shelf", "category": "business", "label": "Product shelf", "slot": "corner", "hours": 45 },
+
+    { "id": "headphones", "category": "creative", "label": "Headphones", "slot": "table", "hours": 1 },
+    { "id": "camera", "category": "creative", "label": "Camera", "slot": "table", "hours": 4 },
+    { "id": "guitar", "category": "creative", "label": "Guitar", "slot": "corner", "hours": 10 },
+    { "id": "easel", "category": "creative", "label": "Easel", "slot": "corner", "hours": 18 },
+    { "id": "tripod_camera", "category": "creative", "label": "Camera on a tripod", "slot": "corner", "hours": 28, "replaces": "camera" },
+    { "id": "piano", "category": "creative", "label": "Keyboard", "slot": "open", "hours": 45 },
+
+    { "id": "throw_folded", "category": "habits", "label": "Made bed", "slot": "bed", "rule": "bed_made" },
+    { "id": "throw_crumpled", "category": "habits", "label": "Unmade bed", "slot": "bed", "rule": "bed_unmade" },
+    { "id": "laundry_basket", "category": "habits", "label": "Laundry basket", "slot": "floor", "rule": "week_tidy" },
+    { "id": "clothes_pile", "category": "habits", "label": "Clothes on the floor", "slot": "floor", "rule": "week_messy" },
+    { "id": "fern", "category": "habits", "label": "Thriving fern", "slot": "floor", "rule": "week_thriving" }
+  ]
+}

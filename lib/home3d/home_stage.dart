@@ -352,7 +352,11 @@ class HomeStage extends Avatar3dStage {
     if (slot == null) return;
     _loading.add(p);
     try {
-      final node = await loadScene('assets/home3d/items/${p.item}.glb');
+      final node = await loadScene(
+        p.item.contains('/')
+            ? 'assets/home3d/${p.item}.glb'
+            : 'assets/home3d/items/${p.item}.glb',
+      );
       _loading.remove(p);
       if (!_dressing.items.contains(p) || _items.containsKey(p)) return;
       node
