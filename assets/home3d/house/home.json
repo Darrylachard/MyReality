@@ -1,0 +1,168 @@
+{
+ "id": "house",
+ "name": "House",
+ "room": {
+  "backdrop": "assets/home3d/house/room.jpg",
+  "environment": "assets/home3d/house/room_env.png",
+  "camera": {
+   "position": [
+    4.2,
+    1.7,
+    1.1
+   ],
+   "target": [
+    4.25,
+    1.05,
+    -4.8
+   ],
+   "fovY": 64.0
+  }
+ },
+ "avatar": {
+  "position": [
+   4.45,
+   0.0,
+   -1.55
+  ],
+  "lookAt": [
+   4.2,
+   1.7,
+   1.1
+  ]
+ },
+ "tv": {
+  "center": [
+   1.8,
+   0.987,
+   -6.166
+  ],
+  "width": 1.27,
+  "height": 0.724,
+  "yaw": 0.0
+ },
+ "slots": {
+  "laptop": {
+   "position": [
+    6.5,
+    0.76,
+    -5.98
+   ],
+   "yaw": 0.0
+  },
+  "monitor": {
+   "position": [
+    6.55,
+    0.76,
+    -6.2
+   ],
+   "yaw": 0.0
+  },
+  "desk_lamp": {
+   "position": [
+    7.0,
+    0.76,
+    -6.16
+   ],
+   "yaw": 0.0
+  },
+  "coffee": {
+   "position": [
+    7.0,
+    0.76,
+    -5.85
+   ],
+   "yaw": 0.3
+  },
+  "takeout": {
+   "position": [
+    6.15,
+    0.76,
+    -5.98
+   ],
+   "yaw": 0.25
+  },
+  "snack": {
+   "position": [
+    2.0,
+    0.3394,
+    -4.0
+   ],
+   "yaw": 0.4
+  },
+  "bed": {
+   "position": [
+    1.9,
+    0.6413,
+    -2.75
+   ],
+   "yaw": 3.14
+  },
+  "plant": {
+   "position": [
+    2.4,
+    0.55,
+    -6.33
+   ],
+   "yaw": 0.4
+  },
+  "speaker": {
+   "position": [
+    1.25,
+    0.55,
+    -6.15
+   ],
+   "yaw": 0.0
+  },
+  "controller": {
+   "position": [
+    2.35,
+    0.55,
+    -6.07
+   ],
+   "yaw": -0.4
+  },
+  "gym_bag": {
+   "position": [
+    7.7,
+    0.0,
+    -1.2
+   ],
+   "yaw": 0.5
+  },
+  "groceries": {
+   "position": [
+    5.0,
+    0.0,
+    -1.5
+   ],
+   "yaw": 0.3
+  }
+ },
+ "street": {
+  "backdrop": "assets/home3d/house/street.jpg",
+  "environment": "assets/home3d/house/street_env.png",
+  "camera": {
+   "position": [
+    -0.5,
+    1.7,
+    18.5
+   ],
+   "target": [
+    0.8,
+    2.6,
+    3.0
+   ],
+   "fovY": 52.0
+  },
+  "carFrom": [
+   -24.0,
+   0.0,
+   11.0
+  ],
+  "carTo": [
+   5.4,
+   0.0,
+   11.0
+  ]
+ }
+}

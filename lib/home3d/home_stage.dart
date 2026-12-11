@@ -43,6 +43,34 @@ abstract final class DeliveryTimeline {
   }
 }
 
+/// Timing of the moving-in moment after a move, in seconds.
+abstract final class MoveInTimeline {
+  /// The new room fades in from dark (drawn by HomeRoom over the view).
+  static const reveal = 0.9;
+
+  /// The character looks around the new place.
+  static const lookStart = 0.9;
+  static const lookEnd = 3.3;
+
+  /// The moving boxes are unpacked (sink away) at the end.
+  static const unpack = 3.3;
+  static const total = 4.0;
+
+  /// Dark veil over the view, 1..0, at [t].
+  static double veilAt(double t) => 1 - DeliveryTimeline._smooth(t / reveal);
+
+  /// Look-around turn in radians at [t]: left, right, back to front.
+  static double lookAt(double t) {
+    if (t <= lookStart || t >= lookEnd) return 0;
+    final x = (t - lookStart) / (lookEnd - lookStart);
+    return 0.7 * math.sin(x * 2 * math.pi) * math.sin(x * math.pi);
+  }
+
+  /// How far the boxes have sunk away, 0..1, at [t].
+  static double unpackAt(double t) =>
+      DeliveryTimeline._smooth((t - unpack) / (total - unpack - 0.2));
+}
+
 /// Home's 3D set: the pre-rendered room (and street) as camera-matched
 /// backdrops, with the character, the owned and fresh items, the TV screen
 /// and the delivery car as real 3D in front of them.
@@ -73,6 +101,14 @@ class HomeStage extends Avatar3dStage {
   double _time = 0;
   double? _delivery;
   void Function()? _onDeliveryDone;
+  double? _moveIn;
+  void Function()? _onMoveInDone;
+  final _boxes = <Node>[];
+  Node? _mom;
+  AnimationClip? _momIdle;
+  bool? _momMoving;
+
+  bool get movingIn => _moveIn != null;
 
   bool get delivering => _delivery != null;
 
@@ -119,6 +155,7 @@ class HomeStage extends Avatar3dStage {
     unawaited(_loadLight());
     unawaited(_loadTv());
     unawaited(_loadShadows());
+    if (home.momPosition != null) unawaited(_loadMom());
     _applyDressing();
     // A delivery asked for before the set was ready starts on the street.
     final d = _delivery;
@@ -146,6 +183,29 @@ class HomeStage extends Avatar3dStage {
       _streetRoot.add(_carShadow!);
     } catch (e) {
       debugPrint('HomeStage: no contact shadows. $e');
+    }
+  }
+
+  /// Mom stands in the hall doorway at Mom's place: a background figure
+  /// with an idle loop only (no dialogue, no rules).
+  Future<void> _loadMom() async {
+    try {
+      final mom = await loadScene('assets/home3d/people/mom.glb');
+      final at = home.momPosition!;
+      final look = home.momLookAt ?? home.room.camera.position;
+      final d = look - at;
+      mom
+        ..position = at
+        ..rotation = vm.Quaternion.axisAngle(
+          vm.Vector3(0, 1, 0),
+          -math.atan2(-d.x, -d.z),
+        );
+      final idle = mom.findAnimationByName('idle');
+      if (idle != null) _momIdle = mom.createAnimationClip(idle)..loop = true;
+      _mom = mom;
+      _roomRoot.add(mom);
+    } catch (e) {
+      debugPrint('HomeStage: Mom not shown. $e');
     }
   }
 
@@ -194,7 +254,9 @@ class HomeStage extends Avatar3dStage {
   void _placeBackdrop(HomeCamera c) {
     final f = (c.target - c.position).normalized();
     final size =
-        2 * _backdropDistance * math.tan(c.fovYDegrees * vm.degrees2Radians / 2);
+        2 *
+        _backdropDistance *
+        math.tan(c.fovYDegrees * vm.degrees2Radians / 2);
     _backdrop
       ..position = c.position + f * _backdropDistance
       ..rotation = _facing(f)
@@ -281,6 +343,54 @@ class HomeStage extends Avatar3dStage {
     done?.call();
   }
 
+  /// Plays the moving-in moment (boxes by the character, a look around the
+  /// new room, the boxes unpacked). Call only when motion is allowed.
+  Future<void> playMoveIn({void Function()? onDone}) async {
+    _onMoveInDone = onDone;
+    _moveIn = 0;
+    final toCam = home.room.camera.position - home.avatarPosition
+      ..y = 0
+      ..normalize();
+    final side = vm.Vector3(-toCam.z, 0, toCam.x);
+    final base = home.avatarPosition;
+    final spots = [
+      (base + side * 0.62 - toCam * 0.35, 0.3),
+      (base - side * 0.6 - toCam * 0.2, -0.4),
+      (base + side * 0.62 - toCam * 0.35 + vm.Vector3(0, 0.36, 0), 0.9),
+    ];
+    try {
+      for (final (at, yaw) in spots) {
+        final box = await loadScene('assets/home3d/items/moving_box.glb');
+        if (_moveIn == null) return;
+        box
+          ..position = at
+          ..rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), yaw);
+        _boxes.add(box);
+        _roomRoot.add(box);
+      }
+    } catch (e) {
+      // No boxes: the look-around still plays.
+      debugPrint('HomeStage: no moving boxes. $e');
+    }
+    notifyListeners();
+  }
+
+  void skipMoveIn() {
+    if (_moveIn != null) _finishMoveIn();
+  }
+
+  void _finishMoveIn() {
+    _moveIn = null;
+    for (final b in _boxes) {
+      _roomRoot.remove(b);
+    }
+    _boxes.clear();
+    final done = _onMoveInDone;
+    _onMoveInDone = null;
+    notifyListeners();
+    done?.call();
+  }
+
   void _setShot({required bool street}) {
     if (_scene == null) return;
     _streetRoot.visible = street;
@@ -299,6 +409,32 @@ class HomeStage extends Avatar3dStage {
       final frame = _tvFrames[(_time / 4).floor() % 3];
       if (!identical(_tvMaterial!.baseColorTexture, frame)) {
         _tvMaterial!.baseColorTexture = frame;
+      }
+    }
+    final idle = _momIdle;
+    if (idle != null && _momMoving != !reducedMotion) {
+      _momMoving = !reducedMotion;
+      if (reducedMotion) {
+        idle
+          ..seek(0)
+          ..pause();
+      } else {
+        idle.play();
+      }
+    }
+    var look = 0.0;
+    final m = _moveIn;
+    if (m != null) {
+      final next = m + dt;
+      _moveIn = next;
+      if (next >= MoveInTimeline.total) {
+        _finishMoveIn();
+      } else {
+        look = MoveInTimeline.lookAt(next);
+        final sink = MoveInTimeline.unpackAt(next);
+        for (final b in _boxes) {
+          b.scale = vm.Vector3.all(1 - sink);
+        }
       }
     }
     var turn = 0.0;
@@ -330,12 +466,14 @@ class HomeStage extends Avatar3dStage {
     final face = _yawToward(home.avatarLookAt);
     final food = home.slots['takeout'];
     final toFood = food == null ? face : _yawToward(food.position);
-    final sway = reducedMotion ? 0.0 : 0.12 * math.sin(_time * 2 * math.pi / 12);
+    final sway = reducedMotion
+        ? 0.0
+        : 0.12 * math.sin(_time * 2 * math.pi / 12);
     // Node rotations turn the other way in flutter_scene's mirrored space
     // (as with the slot yaws from Blender), so the computed yaw is negated.
     character.rotation = vm.Quaternion.axisAngle(
       vm.Vector3(0, 1, 0),
-      -_lerpAngle(face + sway * (1 - turn), toFood, turn),
+      -_lerpAngle(face + sway * (1 - turn) + look, toFood, turn),
     );
   }
 
@@ -370,7 +508,7 @@ class HomeStage extends Avatar3dStage {
     if (kReleaseMode) return;
     debugPrint(
       'HomeStage ${home.id}: ${_items.length} items, tv ${_tv != null}, '
-      'car ${_car != null}',
+      'car ${_car != null}, mom ${_mom != null}',
     );
   }
 }

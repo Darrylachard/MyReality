@@ -1,0 +1,168 @@
+{
+  "id": "studio",
+  "name": "Studio apartment",
+  "room": {
+    "backdrop": "assets/home3d/studio/room.jpg",
+    "environment": "assets/home3d/studio/room_env.png",
+    "camera": {
+      "position": [
+        3.2,
+        1.62,
+        0.85
+      ],
+      "target": [
+        3.25,
+        1.0,
+        -3.8
+      ],
+      "fovY": 64.0
+    }
+  },
+  "avatar": {
+    "position": [
+      2.8,
+      0.0,
+      -1.7
+    ],
+    "lookAt": [
+      3.2,
+      1.62,
+      0.85
+    ]
+  },
+  "tv": {
+    "center": [
+      4.55,
+      0.9,
+      -4.766
+    ],
+    "width": 0.97,
+    "height": 0.55,
+    "yaw": 0.0
+  },
+  "slots": {
+    "laptop": {
+      "position": [
+        2.95,
+        0.75,
+        -4.58
+      ],
+      "yaw": 0.0
+    },
+    "monitor": {
+      "position": [
+        3.0,
+        0.75,
+        -4.8
+      ],
+      "yaw": 0.0
+    },
+    "desk_lamp": {
+      "position": [
+        3.45,
+        0.75,
+        -4.76
+      ],
+      "yaw": 0.0
+    },
+    "coffee": {
+      "position": [
+        3.45,
+        0.75,
+        -4.45
+      ],
+      "yaw": 0.3
+    },
+    "takeout": {
+      "position": [
+        2.62,
+        0.75,
+        -4.58
+      ],
+      "yaw": 0.25
+    },
+    "snack": {
+      "position": [
+        2.0,
+        0.5548,
+        -4.72
+      ],
+      "yaw": 0.4
+    },
+    "bed": {
+      "position": [
+        0.92,
+        0.78,
+        -3.7
+      ],
+      "yaw": 0.35
+    },
+    "plant": {
+      "position": [
+        3.6,
+        0.8,
+        -4.93
+      ],
+      "yaw": 0.4
+    },
+    "speaker": {
+      "position": [
+        4.12,
+        0.55,
+        -4.75
+      ],
+      "yaw": 0.0
+    },
+    "controller": {
+      "position": [
+        5.0,
+        0.55,
+        -4.67
+      ],
+      "yaw": -0.4
+    },
+    "gym_bag": {
+      "position": [
+        4.75,
+        0.0,
+        -3.45
+      ],
+      "yaw": 0.5
+    },
+    "groceries": {
+      "position": [
+        5.4,
+        0.0,
+        -2.0
+      ],
+      "yaw": 0.3
+    }
+  },
+  "street": {
+    "backdrop": "assets/home3d/studio/street.jpg",
+    "environment": "assets/home3d/studio/street_env.png",
+    "camera": {
+      "position": [
+        -2.4,
+        1.65,
+        14.5
+      ],
+      "target": [
+        0.6,
+        3.2,
+        2.5
+      ],
+      "fovY": 54.0
+    },
+    "carFrom": [
+      -17.0,
+      0.0,
+      5.0
+    ],
+    "carTo": [
+      0.8,
+      0.0,
+      5.0
+    ]
+  }
+}

@@ -112,10 +112,14 @@ flutter:
     - assets/bg/shop.png
     - assets/bg/home.png
     # 3D homes: pre-rendered backdrops, light maps, TV frames and home.json.
-    # Item and car .glb files under assets/home3d/items are converted by the
-    # build hook like the avatar models (not listed here).
+    # Item, car and Mom .glb files (assets/home3d/items, assets/home3d/people)
+    # are converted by the build hook like the avatar models (not listed here).
     - assets/home3d/first_apartment/
     - assets/home3d/moms_place/
+    - assets/home3d/motel/
+    - assets/home3d/studio/
+    - assets/home3d/one_bedroom/
+    - assets/home3d/house/
     - assets/home3d/tv/
     # 3D avatar: skin textures and loading images only. The .glb models are
     # converted by hook/build.dart into flutter_scene_generated/ and must

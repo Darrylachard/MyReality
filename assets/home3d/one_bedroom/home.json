@@ -1,0 +1,168 @@
+{
+  "id": "one_bedroom",
+  "name": "1-bedroom apartment",
+  "room": {
+    "backdrop": "assets/home3d/one_bedroom/room.jpg",
+    "environment": "assets/home3d/one_bedroom/room_env.png",
+    "camera": {
+      "position": [
+        3.6,
+        1.65,
+        1.0
+      ],
+      "target": [
+        3.65,
+        1.0,
+        -4.2
+      ],
+      "fovY": 64.0
+    }
+  },
+  "avatar": {
+    "position": [
+      2.55,
+      0.0,
+      -1.55
+    ],
+    "lookAt": [
+      3.6,
+      1.65,
+      1.0
+    ]
+  },
+  "tv": {
+    "center": [
+      3.92,
+      0.908,
+      -5.366
+    ],
+    "width": 1.17,
+    "height": 0.666,
+    "yaw": 0.0
+  },
+  "slots": {
+    "laptop": {
+      "position": [
+        2.0,
+        0.75,
+        -5.18
+      ],
+      "yaw": 0.0
+    },
+    "monitor": {
+      "position": [
+        2.05,
+        0.75,
+        -5.4
+      ],
+      "yaw": 0.0
+    },
+    "desk_lamp": {
+      "position": [
+        2.5,
+        0.75,
+        -5.36
+      ],
+      "yaw": 0.0
+    },
+    "coffee": {
+      "position": [
+        2.5,
+        0.75,
+        -5.05
+      ],
+      "yaw": 0.3
+    },
+    "takeout": {
+      "position": [
+        1.68,
+        0.75,
+        -5.18
+      ],
+      "yaw": 0.25
+    },
+    "snack": {
+      "position": [
+        4.0,
+        0.6503,
+        -3.55
+      ],
+      "yaw": 0.4
+    },
+    "bed": {
+      "position": [
+        3.6,
+        0.4741,
+        -2.4
+      ],
+      "yaw": 3.14
+    },
+    "plant": {
+      "position": [
+        2.65,
+        0.75,
+        -5.53
+      ],
+      "yaw": 0.4
+    },
+    "speaker": {
+      "position": [
+        3.35,
+        0.5,
+        -5.35
+      ],
+      "yaw": 0.0
+    },
+    "controller": {
+      "position": [
+        4.45,
+        0.5,
+        -5.27
+      ],
+      "yaw": -0.4
+    },
+    "gym_bag": {
+      "position": [
+        6.25,
+        0.0,
+        -4.45
+      ],
+      "yaw": -0.4
+    },
+    "groceries": {
+      "position": [
+        6.35,
+        0.0,
+        -2.2
+      ],
+      "yaw": 0.3
+    }
+  },
+  "street": {
+    "backdrop": "assets/home3d/one_bedroom/street.jpg",
+    "environment": "assets/home3d/one_bedroom/street_env.png",
+    "camera": {
+      "position": [
+        -2.4,
+        1.65,
+        14.5
+      ],
+      "target": [
+        0.6,
+        3.2,
+        2.5
+      ],
+      "fovY": 54.0
+    },
+    "carFrom": [
+      -17.0,
+      0.0,
+      5.0
+    ],
+    "carTo": [
+      0.8,
+      0.0,
+      5.0
+    ]
+  }
+}

@@ -59,6 +59,8 @@ class HomeScene {
     required this.slots,
     required this.carFrom,
     required this.carTo,
+    this.momPosition,
+    this.momLookAt,
   });
 
   final String id;
@@ -73,6 +75,10 @@ class HomeScene {
   final Map<String, HomeSlot> slots;
   final vm.Vector3 carFrom;
   final vm.Vector3 carTo;
+
+  /// Mom's place only: where Mom stands (a background figure, idle only).
+  final vm.Vector3? momPosition;
+  final vm.Vector3? momLookAt;
 
   static const firstApartment = 'first_apartment';
   static const momsPlace = 'moms_place';
@@ -99,6 +105,7 @@ class HomeScene {
     final tv = m['tv'] as Map<String, dynamic>;
     final street = m['street'] as Map<String, dynamic>;
     final avatar = m['avatar'] as Map<String, dynamic>;
+    final mom = m['mom'] as Map<String, dynamic>?;
     return HomeScene(
       id: m['id'] as String,
       name: m['name'] as String,
@@ -118,6 +125,8 @@ class HomeScene {
       },
       carFrom: _v3(street['carFrom']),
       carTo: _v3(street['carTo']),
+      momPosition: mom == null ? null : _v3(mom['position']),
+      momLookAt: mom == null ? null : _v3(mom['lookAt']),
     );
   }
 

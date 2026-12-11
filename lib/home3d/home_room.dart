@@ -59,11 +59,17 @@ class HomeRoom extends StatefulWidget {
   State<HomeRoom> createState() => _HomeRoomState();
 }
 
-class _HomeRoomState extends State<HomeRoom> {
+class _HomeRoomState extends State<HomeRoom>
+    with SingleTickerProviderStateMixin {
   HomeScene? _home;
   HomeStage? _stage;
   bool _failed = false;
   bool _delivering = false;
+  bool _movingIn = false;
+  late final AnimationController _moveIn = AnimationController(
+    vsync: this,
+    duration: Duration(milliseconds: (MoveInTimeline.total * 1000).round()),
+  );
 
   HomeDressing get _dressing => HomeDressing.of(
     owned: widget.owned,
@@ -76,12 +82,19 @@ class _HomeRoomState extends State<HomeRoom> {
   @override
   void initState() {
     super.initState();
-    if (!_use3d) return;
-    try {
-      // Throws at once without Flutter GPU (old devices, tests): use 2D.
-      Scene().dispose();
-    } catch (e) {
-      _failed = true;
+    if (_use3d) {
+      try {
+        // Throws at once without Flutter GPU (old devices, tests): use 2D.
+        Scene().dispose();
+      } catch (e) {
+        _failed = true;
+      }
+    }
+    if (!_use3d) {
+      // 2D has no moving-in moment: the new home is simply there.
+      if (widget.playMoveIn) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _moveInShown());
+      }
       return;
     }
     unawaited(_loadHome());
@@ -96,9 +109,11 @@ class _HomeRoomState extends State<HomeRoom> {
         _stage = HomeStage(home, _dressing)..addListener(_stageChanged);
       });
       _maybeDeliver();
+      _maybeMoveIn();
     } catch (e) {
       debugPrint('HomeRoom: no 3D home, showing 2D. $e');
       if (mounted) setState(() => _failed = true);
+      if (widget.playMoveIn) _moveInShown();
     }
   }
 
@@ -120,9 +135,7 @@ class _HomeRoomState extends State<HomeRoom> {
       _home = null;
       unawaited(_loadHome());
     }
-    if (widget.playMoveIn && !old.playMoveIn && _stage == null && !_use3d) {
-      widget.onMoveInShown?.call();
-    }
+    if (widget.playMoveIn && !old.playMoveIn) _maybeMoveIn();
     if (widget.playDelivery && !old.playDelivery) _maybeDeliver();
   }
 
@@ -146,6 +159,42 @@ class _HomeRoomState extends State<HomeRoom> {
     });
   }
 
+  void _maybeMoveIn() {
+    if (!widget.playMoveIn || _movingIn) return;
+    final stage = _stage;
+    if (stage == null) {
+      // Still loading (it starts once the room is ready) or 2D.
+      if (!_use3d) _moveInShown();
+      return;
+    }
+    // Reduced motion: straight to the new room.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _moveInShown();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(stage.playMoveIn(onDone: _moveInShown));
+      _moveIn.forward(from: 0);
+      setState(() => _movingIn = true);
+    });
+  }
+
+  void _skipMoveIn() {
+    _moveIn.value = 1;
+    final stage = _stage;
+    if (stage != null && stage.movingIn) {
+      stage.skipMoveIn(); // calls _moveInShown when done
+    } else {
+      _moveInShown();
+    }
+  }
+
+  void _moveInShown() {
+    if (mounted && _movingIn) setState(() => _movingIn = false);
+    widget.onMoveInShown?.call();
+  }
+
   void _deliveryShown() {
     if (mounted && _delivering) setState(() => _delivering = false);
     widget.onDeliveryShown?.call();
@@ -153,6 +202,7 @@ class _HomeRoomState extends State<HomeRoom> {
 
   @override
   void dispose() {
+    _moveIn.dispose();
     _stage?.removeListener(_stageChanged);
     _stage?.dispose();
     super.dispose();
@@ -255,6 +305,12 @@ class _HomeRoomState extends State<HomeRoom> {
               fit: StackFit.expand,
               children: [
                 room,
+                if (_movingIn && home != null)
+                  _MoveInVeil(
+                    animation: _moveIn,
+                    name: home.name,
+                    onSkip: _skipMoveIn,
+                  ),
                 if (_delivering)
                   Positioned(
                     top: 8,
@@ -265,7 +321,7 @@ class _HomeRoomState extends State<HomeRoom> {
                       child: const Text('Skip'),
                     ),
                   ),
-                if (away && !_delivering)
+                if (away && !_delivering && !_movingIn)
                   Positioned(
                     left: 10,
                     top: 10,
@@ -301,4 +357,80 @@ class _HomeRoomState extends State<HomeRoom> {
       ),
     );
   }
+}
+
+/// The moving-in overlay: the new room fades in from dark with a short
+/// welcome, and a Skip button. The boxes and look-around are in 3D.
+class _MoveInVeil extends StatelessWidget {
+  const _MoveInVeil({
+    required this.animation,
+    required this.name,
+    required this.onSkip,
+  });
+
+  final Animation<double> animation;
+  final String name;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: animation,
+    builder: (context, _) {
+      final t = animation.value * MoveInTimeline.total;
+      final veil = MoveInTimeline.veilAt(t);
+      final caption = t < 0.3
+          ? t / 0.3
+          : t > MoveInTimeline.total - 0.5
+          ? (MoveInTimeline.total - t) / 0.5
+          : 1.0;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: ColoredBox(
+              color: const Color(0xff0b1424).withValues(alpha: veil),
+            ),
+          ),
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 12,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: caption.clamp(0.0, 1.0),
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xcc0f1b2d),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        'Moving in · $name',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: FilledButton.tonal(
+              key: const ValueKey('skipMoveIn'),
+              onPressed: onSkip,
+              child: const Text('Skip'),
+            ),
+          ),
+        ],
+      );
+    },
+  );
 }

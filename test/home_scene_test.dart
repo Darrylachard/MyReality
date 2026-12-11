@@ -110,6 +110,35 @@ void main() {
       });
     }
 
+    test('Mom stands at Mom\'s place only, on the floor', () {
+      for (final id in HomeScene.ids) {
+        final file = File('assets/home3d/$id/home.json');
+        if (!file.existsSync()) continue;
+        final home = HomeScene.fromJson(
+          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>,
+        );
+        if (id == HomeScene.momsPlace) {
+          expect(home.momPosition, isNotNull);
+          expect(home.momPosition!.y, closeTo(0, 0.01));
+          // In the background: further from the camera than the character.
+          final cam = home.room.camera.position;
+          expect(
+            home.momPosition!.distanceTo(cam),
+            greaterThan(home.avatarPosition.distanceTo(cam) + 1),
+          );
+        } else {
+          expect(home.momPosition, isNull, reason: id);
+        }
+      }
+      expect(File('assets/home3d/people/mom.glb').existsSync(), isTrue);
+      expect(File('assets/home3d/items/moving_box.glb').existsSync(), isTrue);
+    });
+
+    test('unknown homes fall back to the first apartment', () {
+      expect(HomeScene.resolve('castle'), HomeScene.firstApartment);
+      expect(HomeScene.resolve('house'), 'house');
+    });
+
     test('the default home is the first apartment', () {
       expect(HomeScene.defaultId, HomeScene.firstApartment);
     });
@@ -135,6 +164,32 @@ void main() {
       expect(DeliveryTimeline.turnAt(1.0), 0);
       expect(DeliveryTimeline.turnAt(DeliveryTimeline.street + 1.0), 1);
       expect(DeliveryTimeline.turnAt(DeliveryTimeline.total), closeTo(0, 1e-9));
+    });
+  });
+
+  group('MoveInTimeline', () {
+    test('about four seconds: dark, reveal, look around, unpack', () {
+      expect(MoveInTimeline.total, inInclusiveRange(3.5, 4.5));
+      expect(MoveInTimeline.veilAt(0), 1);
+      expect(MoveInTimeline.veilAt(MoveInTimeline.reveal), 0);
+      expect(MoveInTimeline.veilAt(MoveInTimeline.total), 0);
+    });
+
+    test('the look-around turns both ways and ends facing front', () {
+      final turns = [
+        for (var t = 0.0; t <= MoveInTimeline.total; t += 0.05)
+          MoveInTimeline.lookAt(t),
+      ];
+      expect(turns.reduce((a, b) => a > b ? a : b), greaterThan(0.2));
+      expect(turns.reduce((a, b) => a < b ? a : b), lessThan(-0.2));
+      expect(MoveInTimeline.lookAt(0), 0);
+      expect(MoveInTimeline.lookAt(MoveInTimeline.total), 0);
+    });
+
+    test('boxes stay until the end, then are unpacked', () {
+      expect(MoveInTimeline.unpackAt(1.0), 0);
+      expect(MoveInTimeline.unpackAt(MoveInTimeline.unpack), 0);
+      expect(MoveInTimeline.unpackAt(MoveInTimeline.total - 0.2), 1);
     });
   });
 }
