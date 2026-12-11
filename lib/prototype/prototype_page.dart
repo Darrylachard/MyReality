@@ -16,7 +16,6 @@ import 'credits_page.dart';
 import 'story_repository.dart';
 import 'story_state.dart';
 import 'pay_statement_sheet.dart';
-import 'daily_progress.dart';
 import 'daily_recap_dialog.dart';
 import 'life_feedback.dart';
 import '../home3d/home_room.dart';
@@ -24,6 +23,8 @@ import 'shop_catalog.dart';
 import 'shop_view.dart';
 import 'homes.dart';
 import 'housing_view.dart';
+import 'activities.dart';
+import 'plan_views.dart';
 
 String dollars(int cents) =>
     NumberFormat.currency(symbol: r'$', decimalDigits: 2).format(cents / 100);
@@ -278,11 +279,26 @@ class _PrototypePageState extends State<PrototypePage>
       _welcome(),
       if (data.started) _weekStrip(),
       if (data.started) _scene(),
-      if (!data.started)
+      if (!data.started && data.home == null && data.history.isEmpty)
+        OnboardingView(
+          busy: busy,
+          onSkip: () => _begin(),
+          onFinish: (startHome, templateId) async {
+            await _avatar();
+            if (mounted) {
+              await _begin(startHome: startHome, templateId: templateId);
+            }
+          },
+        )
+      else if (!data.started)
         panel('New Story', [
+          const Text(
+            'Three weeks of real effort. Your home and money carry over.',
+            style: TextStyle(color: RealityTheme.muted),
+          ),
           const SizedBox(height: 16),
           FilledButton(
-            onPressed: busy ? null : _begin,
+            onPressed: busy ? null : () => _begin(),
             child: const Text('Create my Story'),
           ),
         ])
@@ -290,58 +306,14 @@ class _PrototypePageState extends State<PrototypePage>
         if (!ended)
           panel(
             data.scheduled(dateOnly(now))
-                ? 'Today’s focus'
+                ? 'Today'
                 : now.isBefore(data.startDate)
                 ? 'Your Story starts ${shortDate(data.startDate)}'
                 : 'Planned rest',
             [
-              if (data.scheduled(dateOnly(now))) ...[
-                Text(
-                  data.progressFor(today).state.label,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                Text('${today?.minutes ?? 0} / ${data.targetMinutes} min'),
-                Text(
-                  '${data.progressFor(today).completionPercent}% complete · Minimum ${data.progressFor(today).showUpMinutes} min',
-                ),
-                const SizedBox(height: 12),
-                LinearProgressIndicator(
-                  value: data.progressFor(today).completion,
-                ),
-                const SizedBox(height: 12),
-                if (today?.legacy == true || data.settledDay(now))
-                  const Text('Paid · Entry locked'),
-                if (today?.reason.isNotEmpty == true)
-                  Text('Absence recorded: ${today!.reason}'),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton(
-                      onPressed:
-                          busy || data.settledDay(now) || today?.legacy == true
-                          ? null
-                          : _record,
-                      child: Text(
-                        today != null
-                            ? 'Update today’s work'
-                            : 'Record coding work',
-                      ),
-                    ),
-                    OutlinedButton(
-                      onPressed:
-                          busy ||
-                              data.settledDay(now) ||
-                              today?.legacy == true ||
-                              data.progressFor(today).targetMet
-                          ? null
-                          : _callIn,
-                      child: const Text('Call In'),
-                    ),
-                  ],
-                ),
-              ] else
+              if (data.scheduled(dateOnly(now)))
+                ..._today(today)
+              else
                 const Text('Rest day'),
             ],
           ),
@@ -359,12 +331,17 @@ class _PrototypePageState extends State<PrototypePage>
           Text(
             ended
                 ? 'Cycle finished'
-                : '${data.scheduledDays.where((d) => !d.isBefore(dateOnly(now))).length} scheduled workdays remaining',
+                : '${data.scheduledDays.where((d) => !d.isBefore(dateOnly(now))).length} plan days left',
           ),
           line(
             'Recorded effort',
             '${data.work.fold<int>(0, (sum, entry) => sum + entry.minutes)} minutes',
           ),
+          if (data.activities.any((a) => !a.timed))
+            line(
+              'Habits done',
+              '${data.work.fold<int>(0, (n, e) => n + data.planOn(DateTime.parse(e.day)).habitsDone(data.doneIn(e)))}',
+            ),
           TextButton.icon(
             onPressed: _openTimeline,
             icon: const Icon(Icons.history),
@@ -514,8 +491,114 @@ class _PrototypePageState extends State<PrototypePage>
     );
   }
 
-  Widget _workHistory() => panel('Your work, day by day', [
-    if (data.work.isEmpty) const Text('No work recorded yet'),
+  /// The Today panel's body: status, the day's items and the actions.
+  List<Widget> _today(WorkEntry? today) {
+    final plan = data.planOn(dateOnly(now));
+    final done = data.doneIn(today);
+    final progress = data.progressFor(today, dateOnly(now));
+    final locked = busy || data.settledDay(now) || today?.legacy == true;
+    return [
+      Text(
+        progress.state.label,
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      Text(
+        '${progress.completionPercent}% of today’s plan'
+        '${progress.participated
+            ? ''
+            : plan.hasTimed
+            ? ' · Show up: ${progress.showUpMinutes} min'
+            : ''}',
+      ),
+      const SizedBox(height: 10),
+      LinearProgressIndicator(value: progress.completion),
+      const SizedBox(height: 6),
+      for (final a in plan.items)
+        _todayRow(
+          a,
+          done[a.id] ?? 0,
+          onTap: locked
+              ? null
+              : a.timed
+              ? _record
+              : (done[a.id] ?? 0) > 0
+              ? null
+              : () => _checkHabit(a),
+        ),
+      if (today?.legacy == true || data.settledDay(now))
+        const Text('Paid · Entry locked'),
+      if (today?.reason.isNotEmpty == true)
+        Text('Absence recorded: ${today!.reason}'),
+      const SizedBox(height: 14),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          FilledButton(
+            onPressed: locked ? null : _record,
+            child: Text(today != null ? 'Update today' : 'Record today'),
+          ),
+          OutlinedButton(
+            onPressed: locked || progress.targetMet ? null : _callIn,
+            child: const Text('Call In'),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  /// One item on the Today panel. A habit is checked with one tap and stays
+  /// checked; a timed activity opens "Record today".
+  Widget _todayRow(Activity a, int value, {VoidCallback? onTap}) {
+    final done = a.timed ? value >= a.minutes : value > 0;
+    return Semantics(
+      checked: a.timed ? null : value > 0,
+      button: onTap != null,
+      child: InkWell(
+        key: ValueKey('today:${a.id}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            children: [
+              Icon(
+                a.timed
+                    ? activityIcon(a)
+                    : done
+                    ? Icons.check_circle
+                    : Icons.radio_button_unchecked,
+                color: done || a.timed
+                    ? RealityTheme.accent
+                    : RealityTheme.muted,
+              ),
+              const SizedBox(width: 14),
+              Expanded(flex: 3, child: Text(a.name)),
+              const SizedBox(width: 8),
+              Flexible(
+                flex: 2,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    a.timed
+                        ? '$value / ${a.minutes} min'
+                        : done
+                        ? 'Done'
+                        : '',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(color: done ? RealityTheme.accent : null),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _workHistory() => panel('Your days', [
+    if (data.work.isEmpty) const Text('Nothing recorded yet'),
     for (final e in [...data.work]..sort((a, b) => b.day.compareTo(a.day)))
       ListTile(
         contentPadding: EdgeInsets.zero,
@@ -527,14 +610,14 @@ class _PrototypePageState extends State<PrototypePage>
               : Icons.timelapse,
         ),
         title: Text(
-          '${e.day} · ${e.minutes} min · ${data.progressFor(e).state.label}',
+          '${e.day} · ${_daySummary(data, e)} · ${data.progressFor(e).state.label}',
         ),
         subtitle: Text(
           e.note.isNotEmpty
               ? e.note
               : e.reason.isNotEmpty
               ? e.reason
-              : 'Work recorded',
+              : 'Effort recorded',
         ),
       ),
   ]);
@@ -665,7 +748,7 @@ class _PrototypePageState extends State<PrototypePage>
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
-                  '${e.day} · ${e.minutes} min · ${s.progressFor(e).state.label}',
+                  '${e.day} · ${_daySummary(s, e)} · ${s.progressFor(e).state.label}',
                 ),
                 subtitle: e.note.isEmpty ? null : Text(e.note),
               ),
@@ -789,7 +872,7 @@ class _PrototypePageState extends State<PrototypePage>
         ),
         line('Pending gross earnings', dollars(data.pendingGross)),
         line('Current game wage', '${dollars(data.wageOn(now))}/hour'),
-        const Text('Weekly pay · Essentials: \$64 per workday'),
+        const Text('Weekly pay · Essentials: \$64 per plan day'),
         if (data.rentApplies && data.homeInfo != null)
           Text(
             'Then ${data.homeInfo!.rentLabel.split(' · ').first.toLowerCase()}: '
@@ -894,19 +977,21 @@ class _PrototypePageState extends State<PrototypePage>
     ),
   ]);
 
-  Future<void> _begin() async {
+  Future<void> _begin({String? startHome, String? templateId}) async {
     final next = data.started && data.ended(now);
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (_) => StorySetupDialog(
-        askStart: data.home == null,
+        askStart: data.home == null && startHome == null,
+        startHome: startHome,
+        templateId: templateId,
         // The next Story starts from the last one's answers.
         initial: next
             ? {
                 'title': data.title,
                 'outcome': data.deliverable,
                 'why': data.why,
-                'minutes': data.targetMinutes,
+                'activities': data.activities,
               }
             : null,
       ),
@@ -919,28 +1004,30 @@ class _PrototypePageState extends State<PrototypePage>
               name: result['title'],
               outcome: result['outcome'],
               reason: result['why'],
-              minutes: result['minutes'],
               nextMonday: result['nextMonday'],
+              activities: result['activities'],
             )
           : s.begin(
               now,
               name: result['title'],
               outcome: result['outcome'],
               reason: result['why'],
-              minutes: result['minutes'],
               nextMonday: result['nextMonday'],
               startHome: result['startHome'],
+              activities: result['activities'],
             ),
     );
   }
 
   Future<void> _record() async {
     final openedDay = dateKey(now);
+    final previousEntry = data.entry(openedDay);
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => WorkDialog(
-        target: data.targetMinutes,
-        previous: data.entry(openedDay),
+      builder: (_) => TodayDialog(
+        plan: data.planOn(dateOnly(now)),
+        done: data.doneIn(previousEntry),
+        note: previousEntry?.note ?? '',
       ),
     );
     if (result == null || !mounted) return;
@@ -953,11 +1040,11 @@ class _PrototypePageState extends State<PrototypePage>
       final previous = s.entry(openedDay);
       final previousGross = previous == null ? 0 : s.grossFor(previous);
       final previousHours = s.fraction(previous) * 8;
-      s.record(
+      s.recordDay(
         submittedAt,
-        result['minutes'],
+        result['items'],
         result['note'],
-        '',
+        previous?.reason ?? '',
         expectedDay: openedDay,
       );
       savedEntry = s.entry(openedDay)!;
@@ -969,6 +1056,7 @@ class _PrototypePageState extends State<PrototypePage>
       context: context,
       builder: (_) => DailyRecapDialog(
         progress: data.progressFor(savedEntry),
+        summary: _daySummary(data, savedEntry!),
         earnedGross: earnedGross,
         earnedHours: earnedHours,
         note: savedEntry!.note,
@@ -978,6 +1066,22 @@ class _PrototypePageState extends State<PrototypePage>
             : AvatarReaction.neutral,
       ),
     );
+  }
+
+  /// Checks one habit from the Today panel (saved at once).
+  Future<void> _checkHabit(Activity a) async {
+    final openedDay = dateKey(now);
+    final submittedAt = now;
+    await _change((s) {
+      final old = s.entry(openedDay);
+      s.recordDay(
+        submittedAt,
+        {...s.doneIn(old), a.id: 1},
+        old?.note ?? '',
+        old?.reason ?? '',
+        expectedDay: openedDay,
+      );
+    }, at: submittedAt);
   }
 
   Future<void> _callIn() async {
@@ -1012,9 +1116,9 @@ class _PrototypePageState extends State<PrototypePage>
     final submittedAt = now;
     await _change((s) {
       final old = s.entry(openedDay);
-      s.record(
+      s.recordDay(
         submittedAt,
-        old?.minutes ?? 0,
+        s.doneIn(old),
         old?.note ?? '',
         reason,
         expectedDay: openedDay,
@@ -1158,10 +1262,10 @@ class _PrototypePageState extends State<PrototypePage>
       title: const Text('Three-week prototype'),
       content: const SingleChildScrollView(
         child: Text(
-          'One Story. Monday–Friday. Weekends are rest. Record real coding work; repeating a save cannot multiply earnings.\n\n'
+          'Three-week Stories built from your own plan: timed activities and daily habits. Record real effort; saving again can’t multiply earnings.\n\n'
           'Calendar-week paychecks use fixed 2026 Ontario simulation rules. The final partial week settles when the 21-day Story ends.\n\n'
-          'This build uses one bundled essentials bill, one raise, food and treats, weekly subscriptions and three home items. Flexible schedules, forecasts, Story revisions and multiple Stories come later.\n\n'
-          'Everything is saved locally. Your original account data remains intact.',
+          'One bundled essentials bill, rent, one raise, food and treats, weekly subscriptions and home items. Your home, money and things carry over between Stories.\n\n'
+          'Everything is saved on this device only.',
         ),
       ),
       actions: [
@@ -1174,41 +1278,74 @@ class _PrototypePageState extends State<PrototypePage>
   );
 }
 
+/// "45 min · 3/4 habits", for lists and the recap.
+String _daySummary(StoryState s, WorkEntry e) {
+  final plan = s.planOn(DateTime.parse(e.day));
+  final done = s.doneIn(e);
+  return [
+    if (plan.hasTimed || plan.isEmpty) '${e.minutes} min',
+    if (plan.habitItems.isNotEmpty)
+      '${plan.habitsDone(done)}/${plan.habitItems.length} habits',
+  ].join(' · ');
+}
+
 class StorySetupDialog extends StatefulWidget {
-  const StorySetupDialog({super.key, this.askStart = false, this.initial});
+  const StorySetupDialog({
+    super.key,
+    this.askStart = false,
+    this.initial,
+    this.startHome,
+    this.templateId,
+  });
 
   /// First Story only: ask where the story starts.
   final bool askStart;
 
-  /// Prefill (title, outcome, why, minutes) for the next Story.
+  /// Prefill (title, outcome, why, activities) for the next Story.
   final Map<String, dynamic>? initial;
+
+  /// Picked during onboarding.
+  final String? startHome;
+  final String? templateId;
   @override
   State<StorySetupDialog> createState() => _StorySetupDialogState();
 }
 
 class _StorySetupDialogState extends State<StorySetupDialog> {
   final form = GlobalKey<FormState>();
+  late final defaults = storyDefaults(widget.templateId);
   late final title = TextEditingController(
-    text:
-        widget.initial?['title'] ??
-        'Get MyReality ready for my friend’s first test',
+    text: widget.initial?['title'] ?? defaults.$1,
   );
   late final outcome = TextEditingController(
-    text: widget.initial?['outcome'] ?? 'A working app my friend can test',
+    text: widget.initial?['outcome'] ?? defaults.$2,
   );
   late final why = TextEditingController(text: widget.initial?['why'] ?? '');
-  late final minutes = TextEditingController(
-    text: '${widget.initial?['minutes'] ?? 120}',
+  late List<Activity> plan = List.of(
+    (widget.initial?['activities'] as List<Activity>?) ??
+        defaultPlan(widget.templateId),
   );
+  String? planError;
   bool nextMonday = false;
-  String startHome = Homes.firstApartment;
+  late String startHome = widget.startHome ?? Homes.firstApartment;
   @override
   void dispose() {
     title.dispose();
     outcome.dispose();
     why.dispose();
-    minutes.dispose();
     super.dispose();
+  }
+
+  String get _rules {
+    final days = {
+      for (final a
+          in plan.where((a) => a.timed).isEmpty
+              ? plan
+              : plan.where((a) => a.timed))
+        ...a.days,
+    };
+    return '3 weeks · Plan days: ${days.isEmpty ? '–' : daysLabel(days)}\n'
+        'Reward: \$400 saved + deliverable + 80% progress';
   }
 
   @override
@@ -1224,6 +1361,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
       key: form,
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget.askStart) ...[
             StartHomeChooser(
@@ -1247,19 +1385,22 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
             validator: (v) =>
                 v!.trim().isEmpty ? 'Choose a concrete deliverable' : null,
           ),
-          TextFormField(
-            controller: minutes,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Coding minutes per weekday',
-            ),
-            validator: (v) {
-              final n = int.tryParse(v ?? '');
-              return n == null || n < 15 || n > 480
-                  ? 'Enter 15–480 minutes'
-                  : null;
-            },
+          PlanEditor(
+            plan: plan,
+            onChanged: (v) => setState(() {
+              plan = v;
+              planError = null;
+            }),
           ),
+          if (planError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                planError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          const SizedBox(height: 8),
           TextFormField(
             controller: why,
             decoration: const InputDecoration(
@@ -1275,9 +1416,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
             value: nextMonday,
             onChanged: (v) => setState(() => nextMonday = v),
           ),
-          const Text(
-            '3 weeks · Weekends off\nReward: \$400 saved + deliverable + 80% progress',
-          ),
+          Text(_rules),
         ],
       ),
     ),
@@ -1288,95 +1427,25 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
       ),
       FilledButton(
         onPressed: () {
-          if (form.currentState!.validate()) {
+          String? problem;
+          try {
+            StoryState.validatePlan(plan);
+          } on ArgumentError catch (e) {
+            problem = '${e.message}';
+          }
+          setState(() => planError = problem);
+          if (form.currentState!.validate() && problem == null) {
             Navigator.pop(context, {
               'title': title.text,
               'outcome': outcome.text,
               'why': why.text,
-              'minutes': int.parse(minutes.text),
+              'activities': plan,
               'nextMonday': nextMonday,
               'startHome': startHome,
             });
           }
         },
         child: const Text('Start my Story'),
-      ),
-    ],
-  );
-}
-
-class WorkDialog extends StatefulWidget {
-  final int target;
-  final WorkEntry? previous;
-  const WorkDialog({super.key, required this.target, this.previous});
-  @override
-  State<WorkDialog> createState() => _WorkDialogState();
-}
-
-class _WorkDialogState extends State<WorkDialog> {
-  final form = GlobalKey<FormState>();
-  late final minutes = TextEditingController(
-    text: '${widget.previous?.minutes ?? 0}',
-  );
-  late final note = TextEditingController(text: widget.previous?.note ?? '');
-  @override
-  void dispose() {
-    minutes.dispose();
-    note.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Record work'),
-    content: SingleChildScrollView(
-      child: Form(
-        key: form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: minutes,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: 'Total minutes today',
-                helperText: 'Planned target: ${widget.target} minutes',
-              ),
-              validator: (v) {
-                final n = int.tryParse(v ?? '');
-                return n == null ||
-                        n < (widget.previous?.minutes ?? 0) ||
-                        n > DailyProgress.maximumDailyMinutes
-                    ? 'Enter your total, between ${widget.previous?.minutes ?? 0} and ${DailyProgress.maximumDailyMinutes}'
-                    : null;
-              },
-            ),
-            TextFormField(
-              controller: note,
-              maxLength: 400,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Note (optional)'),
-            ),
-            const Text('Pay capped at today’s target.'),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () {
-          if (form.currentState!.validate()) {
-            Navigator.pop(context, {
-              'minutes': int.parse(minutes.text),
-              'note': note.text,
-            });
-          }
-        },
-        child: const Text('Save work'),
       ),
     ],
   );

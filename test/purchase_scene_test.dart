@@ -56,7 +56,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Your room, desk plant'), findsOneWidget);
       expect(
-        find.text('Earned through your work. Now part of your space.'),
+        find.text('Earned through your effort. Now part of your space.'),
         findsOneWidget,
       );
       final bought = StoryRepository(box).state;
@@ -71,7 +71,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('Your room, desk plant'), findsOneWidget);
       expect(
-        find.text('Earned through your work. Now part of your space.'),
+        find.text('Earned through your effort. Now part of your space.'),
         findsNothing,
       );
       expect(StoryRepository(box).state.toMap(), saved);

@@ -79,7 +79,7 @@ void main() {
         ),
       );
       await settleUi(tester);
-      await tester.tap(find.text('Create my Story'));
+      await tester.tap(find.byKey(const ValueKey('introSkip')));
       await settleUi(tester);
       await tester.tap(find.text('Start my Story'));
       await settleUi(tester);
@@ -89,19 +89,19 @@ void main() {
       );
       expect(saved.finishDate, DateTime(2026, 10, 20));
       await tester.scrollUntilVisible(
-        find.text('Record coding work'),
+        find.text('Record today'),
         250,
         scrollable: find.byType(Scrollable).first,
       );
       await settleUi(tester);
-      await tester.tap(find.text('Record coding work'));
+      await tester.tap(find.text('Record today'));
       await settleUi(tester);
       await tester.enterText(find.byType(TextFormField).first, '60');
       await tester.enterText(
         find.byType(TextFormField).last,
         'Built the first screen',
       );
-      await tester.tap(find.text('Save work'));
+      await tester.tap(find.text('Save'));
       await settleUi(tester);
       saved = StoryState.fromMap(
         Hive.box<dynamic>('account').get(StoryRepository.key),

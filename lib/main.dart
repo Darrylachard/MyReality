@@ -17,10 +17,11 @@ import 'design/reality_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Hive.initFlutter();
-  final fixture = debugFixture(debugFixtureName);
+  final fixtureName = resolveFixtureName();
+  final fixture = debugFixture(fixtureName);
   if (fixture != null) {
     // Debug-only sample data in its own box; 'account' is never opened.
-    final box = await Hive.openBox<dynamic>('fixture_$debugFixtureName');
+    final box = await Hive.openBox<dynamic>('fixture_$fixtureName');
     await box.clear();
     await box.put(StoryRepository.key, fixture.story.toMap());
     await box.flush();
@@ -30,7 +31,7 @@ Future<void> main() async {
         theme: RealityTheme.dark,
         home: PrototypePage(
           now: () => fixture.now,
-          boxName: 'fixture_$debugFixtureName',
+          boxName: 'fixture_$fixtureName',
         ),
       ),
     );

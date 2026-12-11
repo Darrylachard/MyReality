@@ -28,7 +28,7 @@ void main() {
 
   Future<void> openForm(WidgetTester tester, {bool update = false}) async {
     final button = find.text(
-      update ? 'Update today’s work' : 'Record coding work',
+      update ? 'Update today' : 'Record today',
     );
     await tester.scrollUntilVisible(
       button,
@@ -96,7 +96,7 @@ void main() {
           find.byType(TextFormField).last,
           'Fixed payroll date bug.',
         );
-        await tester.tap(find.text('Save work'));
+        await tester.tap(find.text('Save'));
         await tester.pumpAndSettle();
         final recap = find.byType(DailyRecapDialog);
         expect(recap, findsOneWidget);
@@ -107,7 +107,7 @@ void main() {
         expect(find.text(sample.$3), findsOneWidget);
         expect(find.text(sample.$4), findsOneWidget);
         expect(
-          find.text('${sample.$1} focused minutes recorded today'),
+          find.text('${sample.$1} min'),
           findsOneWidget,
         );
         expect(
@@ -142,7 +142,7 @@ void main() {
     await openForm(tester);
     await tester.enterText(find.byType(TextFormField).first, '15');
     await Hive.box<dynamic>('account').close();
-    await tester.tap(find.text('Save work'));
+    await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.byType(DailyRecapDialog), findsNothing);
     expect(find.textContaining('Not saved:'), findsOneWidget);

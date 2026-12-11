@@ -104,7 +104,7 @@ void main() {
             MaterialApp(home: PrototypePage(now: () => clock)),
           );
           await tester.pumpAndSettle();
-          final button = find.text(absence ? 'Call In' : 'Update today’s work');
+          final button = find.text(absence ? 'Call In' : 'Update today');
           await tester.scrollUntilVisible(
             button,
             200,
@@ -117,7 +117,7 @@ void main() {
             await tester.enterText(find.byType(TextFormField).first, '60');
           }
           clock = DateTime(2026, 9, 30, 0, 1);
-          await tester.tap(find.text(absence ? 'Sick' : 'Save work'));
+          await tester.tap(find.text(absence ? 'Sick' : 'Save'));
           await tester.pumpAndSettle();
           expect(find.textContaining('The date changed'), findsOneWidget);
           expect(find.text('Added by this update'), findsNothing);
@@ -143,14 +143,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
-          find.text('Update today’s work'),
+          find.text('Update today'),
           200,
           scrollable: find.byType(Scrollable).first,
         );
         expect(
           tester
               .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Update today’s work'),
+                find.widgetWithText(FilledButton, 'Update today'),
               )
               .onPressed,
           isNull,

@@ -69,12 +69,11 @@ StoryState parseBackup(String text, DateTime now) {
   try {
     final story = StoryState.fromMap(map);
     if (story.start != null) DateTime.parse(story.start!);
-    if (story.targetMinutes <= 0 || story.goalCents <= 0) {
+    if (story.activities.isEmpty || story.goalCents <= 0) {
       throw const FormatException();
     }
-    StoryState.fromMap(
-      jsonDecode(jsonEncode(story.toMap())) as Map,
-    ).settle(now);
+    StoryState.fromMap(jsonDecode(jsonEncode(story.toMap())) as Map)
+        .settle(now);
     return story;
   } catch (_) {
     throw const BackupException(

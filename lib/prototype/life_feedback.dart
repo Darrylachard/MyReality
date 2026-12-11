@@ -27,7 +27,7 @@ class LifeFeedback {
     if (after.owned.length > before.owned.length) {
       return const LifeFeedback(
         AvatarReaction.purchase,
-        'Earned through your work. Now part of your space.',
+        'Earned through your effort. Now part of your space.',
       );
     }
     final newFood = after.ledger
@@ -38,7 +38,7 @@ class LifeFeedback {
       return LifeFeedback(AvatarReaction.purchase, switch (item?.arrival) {
         FoodArrival.delivery => 'Dinner’s here. You earned it.',
         FoodArrival.away => 'Back home after a good night out.',
-        _ => 'A small treat, paid by your work.',
+        _ => 'A small treat, paid by your effort.',
       });
     }
     if (after.subscriptions.length > before.subscriptions.length) {

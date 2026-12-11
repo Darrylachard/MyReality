@@ -19,6 +19,7 @@ import 'package:hive/hive.dart';
 import 'package:projects/Avatar/avatar_creation_page.dart';
 import 'package:projects/Avatar/avatar_model.dart';
 import 'package:projects/design/reality_theme.dart';
+import 'package:projects/prototype/activities.dart';
 import 'package:projects/prototype/daily_recap_dialog.dart';
 import 'package:projects/prototype/debug_fixtures.dart';
 import 'package:projects/prototype/pay_statement_sheet.dart';
@@ -234,7 +235,7 @@ void main() {
       matching: find.byType(Scrollable),
     );
     if (story == null) {
-      final create = find.text('Create my Story');
+      final create = find.byKey(const ValueKey('introSkip'));
       await tester.scrollUntilVisible(
         create,
         -200,
@@ -254,7 +255,7 @@ void main() {
       await tester.pumpAndSettle();
     }
     if (openWorkForm) {
-      final button = find.text('Record coding work');
+      final button = find.text('Record today');
       await tester.scrollUntilVisible(
         button,
         -200,
@@ -549,8 +550,8 @@ void main() {
 
       // Daily recap after saving work. Over target, with a note, so every
       // optional line of the recap shows.
-      await reveal(tester, find.text('Record coding work'));
-      await tester.tap(find.text('Record coding work'));
+      await reveal(tester, find.text('Record today'));
+      await tester.tap(find.text('Record today'));
       await tester.pumpAndSettle();
       final fields = find.descendant(
         of: find.byType(AlertDialog),
@@ -562,7 +563,7 @@ void main() {
         'Fixed the dashboard layout on small phones and tidied the copy',
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save work'), warnIfMissed: false);
+      await tester.tap(find.text('Save'), warnIfMissed: false);
       await tester.pumpAndSettle();
       if (find.byType(DailyRecapDialog).evaluate().isEmpty) {
         failures.add('$label daily recap — $c: recap did not open');
@@ -898,6 +899,148 @@ void main() {
         'version': 999,
         'note': 'Keep me',
       }, reason: 'Cancelling a restore must not write');
+    }
+    expect(failures, isEmpty, reason: failures.join('\n'));
+  });
+
+  testWidgets('activities, habits and onboarding lay out (session 11)', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final failures = <String>[];
+    for (final c in _cases) {
+      void check(String where) {
+        final error = tester.takeException();
+        if (error != null) {
+          failures.add('$where — $c: ${error.toString().split('\n').first}');
+        }
+      }
+
+      Future<void> scrollDialog(String where) async {
+        final list = find.descendant(
+          of: find.byType(AlertDialog).last,
+          matching: find.byType(Scrollable),
+        );
+        if (list.evaluate().isEmpty) return;
+        for (var i = 0; i < 8; i++) {
+          await tester.drag(
+            list.first,
+            const Offset(0, -300),
+            warnIfMissed: false,
+          );
+          await tester.pumpAndSettle();
+          check('$where (scrolled)');
+        }
+      }
+
+      // Brand-new user: the three onboarding screens.
+      final box = Hive.box<dynamic>('account');
+      await box.clear();
+      failures.addAll(
+        await pumpCase(
+          tester,
+          c,
+          PrototypePage(now: () => DateTime(2026, 11, 9, 9)),
+          'Onboarding 1',
+        ),
+      );
+      for (final step in [2, 3]) {
+        final next = find.byKey(const ValueKey('introNext'));
+        await tester.fling(
+          find.byType(Scrollable).first,
+          const Offset(0, 3000),
+          5000,
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          next,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        check('Onboarding $step');
+        await scrollThrough(tester, check, 'Onboarding $step');
+      }
+      // Skip → Story setup with the plan editor, then the habit dialog.
+      final skip = find.byKey(const ValueKey('introSkip'));
+      await tester.scrollUntilVisible(
+        skip,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(skip);
+      await tester.pumpAndSettle();
+      check('Story setup with plan');
+      final addHabit = find.byKey(const ValueKey('addHabit'));
+      await tester.scrollUntilVisible(
+        addHabit,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(addHabit);
+      await tester.pumpAndSettle();
+      check('Add habit dialog');
+      await scrollDialog('Add habit dialog');
+      Navigator.of(tester.element(find.byType(AlertDialog).last)).pop();
+      await tester.pumpAndSettle();
+      final addActivity = find.byKey(const ValueKey('addActivity'));
+      await tester.ensureVisible(addActivity);
+      await tester.pumpAndSettle();
+      await tester.tap(addActivity);
+      await tester.pumpAndSettle();
+      check('Add activity dialog');
+      await scrollDialog('Add activity dialog');
+      await tester.pumpWidget(const SizedBox());
+
+      // Active Story with two activities and four habits: Today + dialog.
+      final start = DateTime(2026, 11, 2);
+      final s = StoryState()
+        ..begin(
+          start,
+          name: 'Get stronger and finish my course',
+          outcome: 'Course certificate',
+          reason: '',
+          nextMonday: false,
+          activities: [
+            ActivityTemplates.byId('gym')!.make(),
+            ActivityTemplates.byId('study')!.make(),
+            for (final id in ['bed', 'shower', 'clean', 'water'])
+              ActivityTemplates.byId(id)!.make(),
+          ],
+        );
+      await box.clear();
+      await box.put(StoryRepository.key, s.toMap());
+      failures.addAll(
+        await pumpCase(
+          tester,
+          c,
+          PrototypePage(now: () => DateTime(2026, 11, 4, 9)),
+          'Today with habits',
+        ),
+      );
+      await scrollThrough(tester, check, 'Today with habits');
+      final record = find.text('Record today');
+      await tester.scrollUntilVisible(
+        record,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(record);
+      await tester.pumpAndSettle();
+      check('Today dialog');
+      await scrollDialog('Today dialog');
+      await tester.pumpWidget(const SizedBox());
     }
     expect(failures, isEmpty, reason: failures.join('\n'));
   });

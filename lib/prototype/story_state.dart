@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'activities.dart';
 import 'daily_progress.dart';
 import 'homes.dart';
 import 'shop_catalog.dart';
@@ -121,8 +122,16 @@ class PayStub {
 
 class WorkEntry {
   final String day, note, reason;
+
+  /// Minutes recorded on timed activities that day (all of them).
   final int minutes, wage;
   final bool legacy;
+
+  /// Per activity: minutes for a timed one, 1 for a done habit. Empty for
+  /// entries saved before activities existed: then [minutes] belong to the
+  /// Story's first timed activity ("Coding" after migration).
+  final Map<String, int> items;
+
   WorkEntry(
     this.day,
     this.minutes,
@@ -130,6 +139,7 @@ class WorkEntry {
     this.reason,
     this.wage, {
     this.legacy = false,
+    this.items = const {},
   });
   Map<String, dynamic> toMap() => {
     'day': day,
@@ -138,6 +148,8 @@ class WorkEntry {
     'reason': reason,
     'wage': wage,
     'legacy': legacy,
+    // Added Dec 2026 (activities); optional on load.
+    if (items.isNotEmpty) 'items': items,
   };
   factory WorkEntry.fromMap(Map m) => WorkEntry(
     m['day'],
@@ -146,6 +158,10 @@ class WorkEntry {
     m['reason'],
     m['wage'],
     legacy: m['legacy'] ?? false,
+    items: {
+      for (final e in ((m['items'] as Map?) ?? const {}).entries)
+        e.key as String: e.value as int,
+    },
   );
 }
 
@@ -262,8 +278,11 @@ class PastStory {
   bool get raise => data['raise'] != null;
 
   /// The full Story, rebuilt for read-only views (pay statements, days).
-  StoryState get story =>
-      StoryState.fromMap({...StoryState().toMap(), ...data, 'version': 1});
+  StoryState get story => StoryState.fromMap({
+    ...StoryState().toMap()..remove('activities'),
+    ...data,
+    'version': 1,
+  });
 }
 
 /// Persist the entire command result in one Hive value. Ledger balances are
@@ -278,6 +297,10 @@ class StoryState {
   String reward = 'My upgraded workspace';
   bool deliverableDone = false;
   String? raisedFrom;
+
+  /// Story-only: the daily plan. Saves from before activities existed load
+  /// as one timed activity, "Coding", with the old target, Mon–Fri.
+  List<Activity> activities = [Activity.legacyCoding(120)];
   Map<String, dynamic>? avatar;
   List<WorkEntry> work = [];
   List<PayStub> stubs = [];
@@ -331,23 +354,81 @@ class StoryState {
     return null;
   }
 
+  /// Weekdays with planned effort: the days of the timed activities, or of
+  /// the habits in a habits-only Story. Habits count on these days only.
+  Set<int> get planDays {
+    final timed = activities.where((a) => a.timed);
+    return {for (final a in timed.isEmpty ? activities : timed) ...a.days};
+  }
+
   bool scheduled(DateTime date) =>
       started &&
       !date.isBefore(startDate) &&
       date.isBefore(finishDate) &&
-      date.weekday <= 5;
+      planDays.contains(date.weekday);
+
+  /// The activities planned on [date] (empty on a rest day).
+  DayPlan planOn(DateTime date) => DayPlan(
+    planDays.contains(date.weekday)
+        ? activities.where((a) => a.on(date))
+        : const <Activity>[],
+  );
+
+  /// The main timed activity: where minutes from [record] go.
+  Activity? get mainActivity {
+    for (final a in activities) {
+      if (a.timed) return a;
+    }
+    return null;
+  }
+
+  /// What was done in [e], per activity id.
+  Map<String, int> doneIn(WorkEntry? e) {
+    if (e == null) return const {};
+    if (e.items.isNotEmpty) return e.items;
+    final main = mainActivity;
+    return main == null ? const {} : {main.id: e.minutes};
+  }
+
+  DayPlan _planFor(WorkEntry? e, DateTime? date) {
+    final d = date ?? (e == null ? null : DateTime.parse(e.day));
+    if (d != null) {
+      final plan = planOn(d);
+      if (!plan.isEmpty) return plan;
+    }
+    // No date (or an unplanned one): the first planned weekday's plan.
+    final days = planDays.toList()..sort();
+    return DayPlan(
+      activities.where((a) => days.isEmpty || a.days.contains(days.first)),
+    );
+  }
+
   List<DateTime> get scheduledDays => !started
       ? []
       : [
           for (var i = 0; i < 21; i++)
             if (scheduled(addDays(startDate, i))) addDays(startDate, i),
         ];
+
+  /// The day's weighted completion (0–1): what pay, progress, streaks and
+  /// the raise use.
   double fraction(WorkEntry? e) =>
-      e == null ? 0 : (e.minutes / targetMinutes).clamp(0.0, 1.0);
-  DailyProgress progressFor(WorkEntry? e) => DailyProgress(
-    actualMinutes: e?.minutes ?? 0,
-    targetMinutes: targetMinutes,
-  );
+      e == null ? 0 : _planFor(e, null).completion(doneIn(e));
+
+  /// Recognition for [e] (or for [date] when nothing is recorded yet).
+  DailyProgress progressFor(WorkEntry? e, [DateTime? date]) {
+    final plan = _planFor(e, date);
+    final done = doneIn(e);
+    final simple = plan.items.length == 1 && plan.hasTimed;
+    return DailyProgress(
+      actualMinutes: e == null ? 0 : plan.timedMinutes(done),
+      targetMinutes: plan.timedTarget,
+      credit: simple ? null : plan.credit(done),
+      weight: simple ? null : plan.weight,
+      needsMainEffort: !simple && plan.hasTimed,
+    );
+  }
+
   int participationDays(DateTime now) =>
       dueDays(now)
           .where((d) => progressFor(entry(dateKey(d))).participated)
@@ -431,20 +512,20 @@ class StoryState {
     required String name,
     required String outcome,
     required String reason,
-    required int minutes,
+    int minutes = 120,
     required bool nextMonday,
     String? startHome,
+    List<Activity>? activities,
   }) {
     if (started) throw StateError('This prototype supports one Story');
+    final plan = activities ?? [Activity.legacyCoding(minutes)];
+    validatePlan(plan);
     final chosen = home ?? startHome ?? Homes.firstApartment;
     if (Homes.byId(chosen)?.starter != true && home == null) {
       throw ArgumentError('Choose where your story starts');
     }
-    if (name.trim().isEmpty ||
-        outcome.trim().isEmpty ||
-        minutes < 15 ||
-        minutes > 480) {
-      throw ArgumentError('Enter a goal, deliverable and 15–480 minutes');
+    if (name.trim().isEmpty || outcome.trim().isEmpty) {
+      throw ArgumentError('Enter a goal and what will be ready at the end');
     }
     final today = dateOnly(now);
     final first = nextMonday ? addDays(today, 8 - today.weekday) : today;
@@ -452,13 +533,16 @@ class StoryState {
     title = name.trim();
     deliverable = outcome.trim();
     why = reason.trim();
-    targetMinutes = minutes;
+    this.activities = List.of(plan);
+    targetMinutes = mainActivity?.minutes ?? 0;
     if (home == null) {
       home = this.startHome = chosen;
       homesLived = [chosen];
     }
     rentApplies = true;
-    if (legacyDays.contains(dateKey(today)) && scheduled(today)) {
+    if (legacyDays.contains(dateKey(today)) &&
+        scheduled(today) &&
+        mainActivity != null) {
       work.add(
         WorkEntry(
           dateKey(today),
@@ -472,6 +556,35 @@ class StoryState {
     }
   }
 
+  static const maxActivities = 12;
+
+  /// Throws ArgumentError with short user-facing copy if [plan] can't be a
+  /// Story's daily plan.
+  static void validatePlan(List<Activity> plan) {
+    if (plan.isEmpty) throw ArgumentError('Add at least one activity');
+    if (plan.length > maxActivities) {
+      throw ArgumentError('Keep it to $maxActivities activities or fewer');
+    }
+    if (plan.map((a) => a.id).toSet().length != plan.length) {
+      throw ArgumentError('Each activity needs its own name');
+    }
+    for (final a in plan) {
+      if (a.name.trim().isEmpty || a.name.length > 40) {
+        throw ArgumentError('Give each activity a short name');
+      }
+      if (a.days.isEmpty || a.days.any((d) => d < 1 || d > 7)) {
+        throw ArgumentError('Pick at least one day for ${a.name}');
+      }
+      if (a.timed && (a.minutes < 15 || a.minutes > 480)) {
+        throw ArgumentError('${a.name}: choose 15–480 minutes');
+      }
+    }
+    if (!plan.any((a) => a.timed) && plan.length < 3) {
+      // One tap shouldn't be a whole day's work.
+      throw ArgumentError('Add a timed activity or at least 3 habits');
+    }
+  }
+
   bool settledDay(DateTime date) {
     final key = dateKey(date);
     return stubs.any(
@@ -480,9 +593,32 @@ class StoryState {
     );
   }
 
+  /// Records today's total on the main timed activity (other activities and
+  /// habits recorded today are kept).
   void record(
     DateTime now,
     int minutes,
+    String note,
+    String reason, {
+    String? expectedDay,
+  }) {
+    final main = mainActivity;
+    if (main == null) throw StateError('This Story has no timed activity');
+    recordDay(
+      now,
+      {...doneIn(entry(dateKey(now))), main.id: minutes},
+      note,
+      reason,
+      expectedDay: expectedDay,
+    );
+  }
+
+  /// Records today's totals per activity (minutes for timed, 1 for a done
+  /// habit). Totals replace earlier ones and can't go down; a checked habit
+  /// stays checked. Settled days are locked.
+  void recordDay(
+    DateTime now,
+    Map<String, int> items,
     String note,
     String reason, {
     String? expectedDay,
@@ -494,24 +630,45 @@ class StoryState {
       );
     }
     if (!scheduled(d)) {
-      throw StateError('Work can only be recorded on a scheduled day');
+      throw StateError('Effort can only be recorded on a plan day');
     }
     if (settledDay(d)) {
       throw StateError(
-        'This workday belongs to a settled pay period and is locked',
+        'This day belongs to a settled pay period and is locked',
       );
     }
     final previous = entry(key);
     if (previous?.legacy == true) {
       throw StateError('Today’s legacy check-in has already been paid');
     }
-    if (minutes < (previous?.minutes ?? 0) ||
-        minutes < 0 ||
-        minutes > DailyProgress.maximumDailyMinutes) {
+    final plan = planOn(d);
+    final before = doneIn(previous);
+    final merged = <String, int>{};
+    for (final a in plan.items) {
+      final old = before[a.id] ?? 0;
+      final value = items[a.id] ?? old;
+      if (value < old) {
+        throw ArgumentError(
+          a.timed
+              ? 'Record your total for today, at least $old min'
+              : 'A habit you checked today stays checked',
+        );
+      }
+      if (value < 0 ||
+          (a.timed && value > DailyProgress.maximumDailyMinutes) ||
+          (!a.timed && value > 1)) {
+        throw ArgumentError('Record your total for today, up to 1440 minutes');
+      }
+      if (value > 0) merged[a.id] = value;
+    }
+    final minutes = plan.timedMinutes(merged);
+    if (minutes > DailyProgress.maximumDailyMinutes) {
       throw ArgumentError('Record your total for today, up to 1440 minutes');
     }
     work.removeWhere((e) => e.day == key);
-    work.add(WorkEntry(key, minutes, note.trim(), reason, wageOn(d)));
+    work.add(
+      WorkEntry(key, minutes, note.trim(), reason, wageOn(d), items: merged),
+    );
   }
 
   DateTime get nextPayday {
@@ -844,8 +1001,9 @@ class StoryState {
     required String name,
     required String outcome,
     required String reason,
-    required int minutes,
+    int minutes = 120,
     required bool nextMonday,
+    List<Activity>? activities,
   }) {
     if (!started || !ended(now)) {
       throw StateError('Finish this Story before starting the next one');
@@ -876,6 +1034,7 @@ class StoryState {
       reason: reason,
       minutes: minutes,
       nextMonday: nextMonday,
+      activities: activities,
     );
   }
 
@@ -893,6 +1052,7 @@ class StoryState {
     'work',
     'stubs',
     'rent',
+    'activities',
   ];
 
   void payArrears(DateTime now) {
@@ -1133,6 +1293,8 @@ class StoryState {
     'inbox': inbox.map((m) => m.toMap()).toList(),
     'history': history.map((p) => p.data).toList(),
     'rent': rentApplies,
+    // Added Dec 2026 (activities); optional on load.
+    'activities': activities.map((a) => a.toMap()).toList(),
   };
   factory StoryState.fromMap(Map m) {
     if (m['version'] != 1) throw StateError('Unsupported saved Story version');
@@ -1180,6 +1342,12 @@ class StoryState {
           .map((e) => Subscription.fromMap(e as Map))
           .toList()
       ..legacyDays = List<String>.from(m['legacyDays'])
-      ..legacyStatement = m['legacyStatement'];
+      ..legacyStatement = m['legacyStatement']
+      ..activities = ((m['activities'] as List?) ?? const []).isEmpty
+          ? [Activity.legacyCoding(m['minutes'] as int)]
+          : [
+              for (final a in m['activities'] as List)
+                Activity.fromMap(a as Map),
+            ];
   }
 }

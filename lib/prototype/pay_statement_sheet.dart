@@ -1,5 +1,7 @@
 import '../design/reality_theme.dart';
+
 import 'package:material_ui/material_ui.dart';
+
 import 'story_state.dart';
 
 /// A read-only presentation of settled payroll; never recalculates past taxes.
@@ -144,7 +146,7 @@ class PayStatementSheet extends StatelessWidget {
                         ]),
                         const SizedBox(height: 8),
                         const Text(
-                          'Hours are game-equivalent hours earned from your daily target, not actual coding hours.',
+                          'Hours are game-equivalent hours earned from your daily target, not real hours worked.',
                           style: TextStyle(
                             fontSize: 12,
                             color: RealityTheme.muted,

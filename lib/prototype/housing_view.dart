@@ -48,19 +48,25 @@ class StartHomeChooser extends StatelessWidget {
     super.key,
     required this.value,
     required this.onChanged,
+    this.showTitle = true,
   });
   final String value;
   final ValueChanged<String> onChanged;
+
+  /// False when the screen already has its own heading (onboarding).
+  final bool showTitle;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        'Where does your story start?',
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
-      const SizedBox(height: 4),
+      if (showTitle) ...[
+        Text(
+          'Where does your story start?',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 4),
+      ],
       const Text(
         'Same weekly cost. You can move up from either.',
         style: TextStyle(color: RealityTheme.muted, fontSize: 13),

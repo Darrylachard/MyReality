@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+
 import 'daily_progress.dart';
 import '../Avatar/avatar_model.dart';
 import '../Avatar/avatar_widget.dart';
@@ -10,6 +11,9 @@ class DailyRecapDialog extends StatelessWidget {
   final int earnedGross;
   final double earnedHours;
   final String note;
+
+  /// What was recorded, e.g. "45 min · 3/4 habits".
+  final String? summary;
   final AvatarModel? avatar;
   final AvatarReaction reaction;
 
@@ -19,6 +23,7 @@ class DailyRecapDialog extends StatelessWidget {
     required this.earnedGross,
     required this.earnedHours,
     required this.note,
+    this.summary,
     this.avatar,
     this.reaction = AvatarReaction.neutral,
   });
@@ -40,8 +45,8 @@ class DailyRecapDialog extends StatelessWidget {
                 event: reaction == AvatarReaction.neutral ? 0 : 1,
               ),
             ),
-          Text('${progress.actualMinutes} focused minutes recorded today'),
-          Text('${progress.completionPercent}% of today’s target'),
+          Text(summary ?? '${progress.actualMinutes} minutes recorded today'),
+          Text('${progress.completionPercent}% of today’s plan'),
           const SizedBox(height: 16),
           const Text('Earned'),
           Text('+${earnedHours.toStringAsFixed(2)} simulated work hours'),

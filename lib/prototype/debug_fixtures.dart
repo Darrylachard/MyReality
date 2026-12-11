@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import '../Avatar/avatar_model.dart';
+import 'activities.dart';
 import 'homes.dart';
 import 'story_state.dart';
 
@@ -11,6 +14,22 @@ import 'story_state.dart';
 const debugFixtureName = kReleaseMode
     ? ''
     : String.fromEnvironment('MR_FIXTURE');
+
+/// Debug builds only: the fixture to open. The dart-define wins; otherwise a
+/// one-line file `mr_fixture` in the app's own documents folder (written with
+/// `adb shell run-as` on the test emulator) picks one without a rebuild.
+/// Release builds always return ''.
+String resolveFixtureName() {
+  if (kReleaseMode) return '';
+  if (debugFixtureName.isNotEmpty) return debugFixtureName;
+  try {
+    if (!Platform.isAndroid) return '';
+    final f = File('/data/user/0/com.darryl.myreality/app_flutter/mr_fixture');
+    return f.existsSync() ? f.readAsStringSync().trim() : '';
+  } catch (_) {
+    return '';
+  }
+}
 
 class DebugFixture {
   const DebugFixture(this.story, this.now);
@@ -61,8 +80,43 @@ DebugFixture? debugFixture(String name) {
       return DebugFixture(s, next);
     case 'start': // brand-new user: the start-home choice
       return DebugFixture(StoryState(), payday);
+    case 'plan': // gym + study + 3 habits, Thursday, today half done
+      return DebugFixture(_planStory(), DateTime(2026, 12, 3, 18, 30));
   }
   return _housingFixture(name);
+}
+
+Activity _t(String id) => ActivityTemplates.byId(id)!.make();
+
+StoryState _planStory() {
+  final start = DateTime(2026, 11, 30);
+  final s = StoryState()
+    ..begin(
+      start,
+      name: 'Get stronger and pass my course',
+      outcome: 'Course exam passed',
+      reason: 'A better job',
+      nextMonday: false,
+      startHome: Homes.momsPlace,
+      activities: [
+        _t('gym'),
+        _t('study').copyWith(days: {1, 2, 3, 4}),
+        _t('bed'),
+        _t('shower'),
+        _t('water'),
+      ],
+    );
+  s.avatar = AvatarModel(hairStyle: 'curly', skinTone: 'brown').toMap();
+  final days = [
+    {'gym': 60, 'study': 90, 'bed': 1, 'shower': 1, 'water': 1},
+    {'gym': 45, 'study': 60, 'bed': 1, 'water': 1},
+    {'gym': 60, 'study': 30, 'shower': 1},
+    {'gym': 30, 'bed': 1},
+  ];
+  for (var i = 0; i < days.length; i++) {
+    s.recordDay(addDays(start, i), days[i], 'Session', '');
+  }
+  return s;
 }
 
 /// Housing fixtures: Story #1 began Mon Nov 9 at Mom's place and ended
