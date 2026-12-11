@@ -2,6 +2,8 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../design/reality_theme.dart';
+import 'homes.dart';
+import 'housing_view.dart';
 import 'shop_catalog.dart';
 import 'story_state.dart';
 
@@ -141,6 +143,8 @@ class ShopView extends StatefulWidget {
     required this.onSubscribe,
     required this.onCancel,
     required this.onBuyHome,
+    required this.onMove,
+    this.initialSection = ShopSection.food,
   });
   final StoryState data;
   final bool busy;
@@ -149,13 +153,17 @@ class ShopView extends StatefulWidget {
   final void Function(ShopItem) onSubscribe;
   final void Function(ShopItem) onCancel;
   final void Function(String id) onBuyHome;
+  final void Function(HomeInfo) onMove;
+  final ShopSection initialSection;
 
   @override
   State<ShopView> createState() => _ShopViewState();
 }
 
+enum ShopSection { food, subscription, home, homes }
+
 class _ShopViewState extends State<ShopView> {
-  ShopKind section = ShopKind.food;
+  late ShopSection section = widget.initialSection;
 
   StoryState get data => widget.data;
 
@@ -361,9 +369,10 @@ class _ShopViewState extends State<ShopView> {
         runSpacing: 8,
         children: [
           for (final (kind, label) in [
-            (ShopKind.food, 'Food & treats'),
-            (ShopKind.subscription, 'Subscriptions'),
-            (ShopKind.home, 'Home'),
+            (ShopSection.food, 'Food & treats'),
+            (ShopSection.subscription, 'Subscriptions'),
+            (ShopSection.home, 'Home items'),
+            (ShopSection.homes, 'Homes'),
           ])
             ChoiceChip(
               label: Text(label),
@@ -373,15 +382,23 @@ class _ShopViewState extends State<ShopView> {
         ],
       ),
       const SizedBox(height: 16),
-      if (!data.started)
+      if (!data.started && section != ShopSection.homes)
         const Padding(
           padding: EdgeInsets.only(bottom: 12),
           child: Text('Start your Story to shop.'),
         ),
       ...switch (section) {
-        ShopKind.food => _food(),
-        ShopKind.subscription => _subs(),
-        ShopKind.home => _home(),
+        ShopSection.food => _food(),
+        ShopSection.subscription => _subs(),
+        ShopSection.home => _home(),
+        ShopSection.homes => [
+          HomesSection(
+            data: data,
+            now: widget.now,
+            busy: widget.busy,
+            onMove: widget.onMove,
+          ),
+        ],
       },
     ],
   );
@@ -459,7 +476,14 @@ class SpendingPanel extends StatelessWidget {
   final StoryState data;
   final int limit;
 
-  static const _spending = {'food', 'subscription', 'expense', 'notice'};
+  static const _spending = {
+    'food',
+    'subscription',
+    'expense',
+    'notice',
+    'rent',
+    'housing',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -495,7 +519,11 @@ class SpendingPanel extends StatelessWidget {
                           Text(
                             e.title,
                             style: TextStyle(
-                              color: e.id.startsWith('pause:') ? warning : null,
+                              color:
+                                  e.id.startsWith('pause:') ||
+                                      e.id.startsWith('renthold:')
+                                  ? warning
+                                  : null,
                             ),
                           ),
                           if (e.day.isNotEmpty)

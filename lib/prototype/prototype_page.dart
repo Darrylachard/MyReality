@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+
 import '../design/reality_theme.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
+
 import '../Avatar/avatar_creation_page.dart';
 import '../Avatar/avatar_model.dart';
 import '../Avatar/avatar_widget.dart';
@@ -19,6 +22,8 @@ import 'life_feedback.dart';
 import '../home3d/home_room.dart';
 import 'shop_catalog.dart';
 import 'shop_view.dart';
+import 'homes.dart';
+import 'housing_view.dart';
 
 String dollars(int cents) =>
     NumberFormat.currency(symbol: r'$', decimalDigits: 2).format(cents / 100);
@@ -50,6 +55,9 @@ class _PrototypePageState extends State<PrototypePage>
 
   /// Set when takeout was just bought: Home plays the delivery once.
   bool pendingDelivery = false;
+
+  /// Set right after moving: Home plays the moving-in moment once.
+  bool pendingMoveIn = false;
   Timer? timer;
   Timer? reactionTimer;
   StoryState get data => repository!.state;
@@ -122,9 +130,7 @@ class _PrototypePageState extends State<PrototypePage>
       return true;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(
+        ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               'Not saved: ${switch (e) {
@@ -193,6 +199,19 @@ class _PrototypePageState extends State<PrototypePage>
       appBar: AppBar(
         title: const Text('myReality'),
         actions: [
+          if (repository != null && loadError == null)
+            IconButton(
+              key: const ValueKey('inbox'),
+              tooltip: data.unreadCount == 0
+                  ? 'Inbox'
+                  : 'Inbox, ${data.unreadCount} unread',
+              icon: Badge(
+                isLabelVisible: data.unreadCount > 0,
+                label: Text('${data.unreadCount}'),
+                child: const Icon(Icons.mail_outline),
+              ),
+              onPressed: _openInbox,
+            ),
           IconButton(
             tooltip: 'Prototype details',
             icon: const Icon(Icons.info_outline),
@@ -385,7 +404,17 @@ class _PrototypePageState extends State<PrototypePage>
                   ? 'Deliverable completed.'
                   : 'Deliverable incomplete',
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 14),
+            Text(
+              'Your home, money and things carry over.',
+              style: const TextStyle(color: RealityTheme.muted),
+            ),
+            const SizedBox(height: 10),
+            FilledButton(
+              key: const ValueKey('startNext'),
+              onPressed: busy ? null : _begin,
+              child: Text('Start Story #${data.storyNumber + 1}'),
+            ),
           ]),
         _workHistory(),
       ],
@@ -537,6 +566,11 @@ class _PrototypePageState extends State<PrototypePage>
   );
 
   Widget _scene() => HomeRoom(
+    homeId: data.home ?? Homes.firstApartment,
+    playMoveIn: pendingMoveIn,
+    onMoveInShown: () {
+      if (mounted && pendingMoveIn) setState(() => pendingMoveIn = false);
+    },
     avatar: AvatarModel.fromMap(data.avatar),
     customized: data.avatar != null,
     owned: data.owned.toSet(),
@@ -568,7 +602,78 @@ class _PrototypePageState extends State<PrototypePage>
     onSubscribe: _subscribe,
     onCancel: _cancelSubscription,
     onBuyHome: _buy,
+    onMove: _move,
   );
+
+  Future<void> _move(HomeInfo home) async {
+    if (!await confirmMove(context, data, home) || !mounted) return;
+    final saved = await _change((s) => s.moveTo(now, home.id));
+    if (saved && mounted) {
+      setState(() {
+        tab = 0;
+        pendingMoveIn = true;
+      });
+    }
+  }
+
+  void _openInbox() => Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => InboxPage(
+        data: () => data,
+        onRead: (_) => _change((s) => s.markAllRead()),
+        onPay: () => _change(
+          (s) => s
+            ..payRent(now)
+            ..markAllRead(),
+        ),
+      ),
+    ),
+  ).then((_) => mounted ? setState(() {}) : null);
+
+  void _openPast(PastStory p) {
+    final s = p.story;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (c) => FractionallySizedBox(
+        heightFactor: .8,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          children: [
+            Text(
+              'Story #${p.number}',
+              style: const TextStyle(color: RealityTheme.muted),
+            ),
+            Text(p.title, style: Theme.of(c).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            line(
+              'Dates',
+              '${shortDate(s.startDate)} – ${shortDate(s.lastDate)}',
+            ),
+            line('Deliverable', p.deliverableDone ? 'Done' : 'Not done'),
+            line('Progress', '${(p.progress * 100).round()}%'),
+            line('Goals met', '${p.targetMet} / ${p.scheduled}'),
+            line('Longest streak', '${s.longestStreak} days'),
+            line('Net pay', dollars(p.netCents)),
+            line('Home', Homes.byId(p.home)?.name ?? ''),
+            if (p.raise) line('Raise', 'Earned'),
+            const SizedBox(height: 12),
+            for (final e in [...s.work]..sort((a, b) => b.day.compareTo(a.day)))
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  '${e.day} · ${e.minutes} min · ${s.progressFor(e).state.label}',
+                ),
+                subtitle: e.note.isEmpty ? null : Text(e.note),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   /// Same "review, then confirm" pattern as the home items.
   Future<bool> _confirm({
@@ -669,6 +774,11 @@ class _PrototypePageState extends State<PrototypePage>
         ),
       if (data.arrears > 0) const Text('No late fees · Savings protected'),
     ]),
+    RentPanel(
+      data: data,
+      busy: busy,
+      onPay: () => _change((s) => s.payRent(now)),
+    ),
     panel('Payday', [
       if (!data.started)
         const Text('No active Story')
@@ -680,6 +790,11 @@ class _PrototypePageState extends State<PrototypePage>
         line('Pending gross earnings', dollars(data.pendingGross)),
         line('Current game wage', '${dollars(data.wageOn(now))}/hour'),
         const Text('Weekly pay · Essentials: \$64 per workday'),
+        if (data.rentApplies && data.homeInfo != null)
+          Text(
+            'Then ${data.homeInfo!.rentLabel.split(' · ').first.toLowerCase()}: '
+            '${dollars(data.homeInfo!.weeklyRentCents)} / week',
+          ),
         const SizedBox(height: 8),
         Text(
           data.raisedFrom == null
@@ -732,6 +847,7 @@ class _PrototypePageState extends State<PrototypePage>
       ),
     ]),
     SubscriptionsPanel(data: data, busy: busy, onCancel: _cancelSubscription),
+    PastStoriesPanel(data: data, onOpen: _openPast),
     SpendingPanel(data: data),
     panel('Recent transactions', [
       if (data.ledger.isEmpty) const Text('No transactions yet'),
@@ -779,20 +895,42 @@ class _PrototypePageState extends State<PrototypePage>
   ]);
 
   Future<void> _begin() async {
+    final next = data.started && data.ended(now);
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (_) => const StorySetupDialog(),
+      builder: (_) => StorySetupDialog(
+        askStart: data.home == null,
+        // The next Story starts from the last one's answers.
+        initial: next
+            ? {
+                'title': data.title,
+                'outcome': data.deliverable,
+                'why': data.why,
+                'minutes': data.targetMinutes,
+              }
+            : null,
+      ),
     );
     if (result == null || !mounted) return;
     await _change(
-      (s) => s.begin(
-        now,
-        name: result['title'],
-        outcome: result['outcome'],
-        reason: result['why'],
-        minutes: result['minutes'],
-        nextMonday: result['nextMonday'],
-      ),
+      (s) => next
+          ? s.startNext(
+              now,
+              name: result['title'],
+              outcome: result['outcome'],
+              reason: result['why'],
+              minutes: result['minutes'],
+              nextMonday: result['nextMonday'],
+            )
+          : s.begin(
+              now,
+              name: result['title'],
+              outcome: result['outcome'],
+              reason: result['why'],
+              minutes: result['minutes'],
+              nextMonday: result['nextMonday'],
+              startHome: result['startHome'],
+            ),
     );
   }
 
@@ -1037,22 +1175,33 @@ class _PrototypePageState extends State<PrototypePage>
 }
 
 class StorySetupDialog extends StatefulWidget {
-  const StorySetupDialog({super.key});
+  const StorySetupDialog({super.key, this.askStart = false, this.initial});
+
+  /// First Story only: ask where the story starts.
+  final bool askStart;
+
+  /// Prefill (title, outcome, why, minutes) for the next Story.
+  final Map<String, dynamic>? initial;
   @override
   State<StorySetupDialog> createState() => _StorySetupDialogState();
 }
 
 class _StorySetupDialogState extends State<StorySetupDialog> {
   final form = GlobalKey<FormState>();
-  final title = TextEditingController(
-    text: 'Get MyReality ready for my friend’s first test',
+  late final title = TextEditingController(
+    text:
+        widget.initial?['title'] ??
+        'Get MyReality ready for my friend’s first test',
   );
-  final outcome = TextEditingController(
-    text: 'A working app my friend can test',
+  late final outcome = TextEditingController(
+    text: widget.initial?['outcome'] ?? 'A working app my friend can test',
   );
-  final why = TextEditingController();
-  final minutes = TextEditingController(text: '120');
+  late final why = TextEditingController(text: widget.initial?['why'] ?? '');
+  late final minutes = TextEditingController(
+    text: '${widget.initial?['minutes'] ?? 120}',
+  );
   bool nextMonday = false;
+  String startHome = Homes.firstApartment;
   @override
   void dispose() {
     title.dispose();
@@ -1066,12 +1215,23 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
   Widget build(BuildContext context) => AlertDialog(
     // Title and form scroll together so large text fits short screens.
     scrollable: true,
-    title: const Text('Your three-week agreement'),
+    title: Text(
+      widget.initial != null
+          ? 'Your next three weeks'
+          : 'Your three-week agreement',
+    ),
     content: Form(
       key: form,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.askStart) ...[
+            StartHomeChooser(
+              value: startHome,
+              onChanged: (v) => setState(() => startHome = v),
+            ),
+            const SizedBox(height: 8),
+          ],
           TextFormField(
             controller: title,
             decoration: const InputDecoration(labelText: 'Story name'),
@@ -1135,6 +1295,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
               'why': why.text,
               'minutes': int.parse(minutes.text),
               'nextMonday': nextMonday,
+              'startHome': startHome,
             });
           }
         },

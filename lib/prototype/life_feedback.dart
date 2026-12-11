@@ -1,5 +1,6 @@
 import '../Avatar/avatar_widget.dart';
 import 'daily_progress.dart';
+import 'homes.dart';
 import 'shop_catalog.dart';
 import 'story_state.dart';
 
@@ -14,6 +15,15 @@ class LifeFeedback {
     StoryState after,
     String day,
   ) {
+    if (after.home != before.home && before.home != null) {
+      return LifeFeedback(
+        AvatarReaction.purchase,
+        (Homes.byId(after.home)?.rung ?? 0) >
+                (Homes.byId(before.home)?.rung ?? 0)
+            ? 'Welcome home. You earned this place.'
+            : 'Back at ${Homes.byId(after.home)?.name}.',
+      );
+    }
     if (after.owned.length > before.owned.length) {
       return const LifeFeedback(
         AvatarReaction.purchase,

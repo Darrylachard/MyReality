@@ -658,9 +658,9 @@ class StoryState {
     final (subject, body) = switch (holdPaydays) {
       1 => (
         'No rush: rent is on hold',
-        'Payday came up a little short, so ${_money(rent)} of rent is on hold. '
+        'Payday came up a little short, so $owed of rent is on hold. '
             'You keep your place and everything in it. No fees, no interest. '
-            'Catch up when you can. Owed now: $owed.',
+            'Catch up when you can.',
       ),
       3 => (
         'Just a friendly reminder',

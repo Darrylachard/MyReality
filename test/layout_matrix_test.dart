@@ -20,6 +20,7 @@ import 'package:projects/Avatar/avatar_creation_page.dart';
 import 'package:projects/Avatar/avatar_model.dart';
 import 'package:projects/design/reality_theme.dart';
 import 'package:projects/prototype/daily_recap_dialog.dart';
+import 'package:projects/prototype/debug_fixtures.dart';
 import 'package:projects/prototype/pay_statement_sheet.dart';
 import 'package:projects/prototype/prototype_page.dart';
 import 'package:projects/prototype/story_repository.dart';
@@ -283,7 +284,12 @@ void main() {
       check('$label $tab');
       await scrollThrough(tester, check, '$label $tab');
       if (tab != 'Shop') continue;
-      for (final section in ['Subscriptions', 'Home', 'Food & treats']) {
+      for (final section in [
+        'Subscriptions',
+        'Home items',
+        'Homes',
+        'Food & treats',
+      ]) {
         await showSection(tester, section);
         check('$label Shop $section');
         await scrollThrough(tester, check, '$label Shop $section');
@@ -600,7 +606,7 @@ void main() {
     await openAndCancel('Food & treats', 'Buy', 'food purchase confirmation');
     await openAndCancel('Subscriptions', 'Subscribe', 'subscribe confirmation');
     await openAndCancel('Subscriptions', 'Cancel', 'cancel subscription');
-    await showSection(tester, 'Home');
+    await showSection(tester, 'Home items');
     final review = find.text('Review purchase');
     if (review.evaluate().isEmpty) {
       await reveal(tester, review);
@@ -705,6 +711,149 @@ void main() {
     expect(failures, isEmpty, reason: failures.join('\n'));
   });
 
+  testWidgets('housing screens lay out (homes, move, inbox, rent, past)', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final failures = <String>[];
+    for (final c in _cases) {
+      for (final name in ['ready', 'hold', 'reminders', 'in_house']) {
+        final fixture = debugFixture(name)!;
+        final box = Hive.box<dynamic>('account');
+        await box.clear();
+        await box.put(StoryRepository.key, fixture.story.toMap());
+        failures.addAll(
+          await pumpCase(
+            tester,
+            c,
+            PrototypePage(now: () => fixture.now),
+            '$name Home',
+          ),
+        );
+        void check(String where) {
+          final error = tester.takeException();
+          if (error != null) {
+            failures.add('$where — $c: ${error.toString().split('\n').first}');
+          }
+        }
+
+        await scrollThrough(tester, check, '$name Home');
+        final startNext = find.byKey(const ValueKey('startNext'));
+        if (name == 'ready') {
+          await reveal(tester, startNext);
+          await tester.tap(startNext);
+          await tester.pumpAndSettle();
+          check('$name next Story setup');
+          await scrollThrough(
+            tester,
+            check,
+            '$name next Story setup',
+            scrollable: inside(AlertDialog).first,
+          );
+          Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+          await tester.pumpAndSettle();
+        }
+
+        // Shop → Homes, and the move confirm sheet when a move is possible.
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('Shop'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await showSection(tester, 'Homes');
+        check('$name Shop Homes');
+        await scrollThrough(tester, check, '$name Shop Homes');
+        final move = find.ancestor(
+          of: find.text('Move'),
+          matching: find.byWidgetPredicate(
+            (w) => w is ButtonStyleButton && w.onPressed != null,
+          ),
+        );
+        if (name == 'ready' && move.evaluate().isEmpty) {
+          failures.add('$name — $c: Move button not enabled');
+        }
+        if (move.evaluate().isNotEmpty) {
+          await tester.ensureVisible(move.first);
+          await tester.pumpAndSettle();
+          await tester.tap(move.first);
+          await tester.pumpAndSettle();
+          check('$name move confirm');
+          await scrollThrough(
+            tester,
+            check,
+            '$name move confirm',
+            scrollable: find
+                .descendant(
+                  of: find.byType(BottomSheet),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          await tester.tap(find.text('Not now').last, warnIfMissed: false);
+          await tester.pumpAndSettle();
+        }
+
+        // Inbox.
+        await tester.tap(find.byKey(const ValueKey('inbox')));
+        await tester.pumpAndSettle();
+        check('$name inbox');
+        if (find.byType(Scrollable).evaluate().isNotEmpty) {
+          await scrollThrough(tester, check, '$name inbox');
+        }
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        // Account: rent panel and past Stories.
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('Account'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        check('$name Account');
+        await scrollThrough(tester, check, '$name Account');
+        final past = find.text('Ship my portfolio site');
+        if (name != 'ready') {
+          for (var k = 0; k < 4; k++) {
+            await tester.fling(
+              find.byType(Scrollable).first,
+              const Offset(0, 3000),
+              5000,
+            );
+            await tester.pumpAndSettle();
+          }
+          await tester.scrollUntilVisible(
+            past,
+            300,
+            scrollable: find.byType(Scrollable).first,
+            maxScrolls: 200,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(past.first);
+          await tester.pumpAndSettle();
+          check('$name past Story');
+          await scrollThrough(
+            tester,
+            check,
+            '$name past Story',
+            scrollable: find
+                .descendant(
+                  of: find.byType(BottomSheet),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
+    expect(failures, isEmpty, reason: failures.join('\n'));
+  });
+
   testWidgets('load-error screen and its restore dialogs lay out', (
     tester,
   ) async {
@@ -745,11 +894,10 @@ void main() {
         ),
       );
       await tester.pumpWidget(const SizedBox());
-      expect(
-        box.get(StoryRepository.key),
-        {'version': 999, 'note': 'Keep me'},
-        reason: 'Cancelling a restore must not write',
-      );
+      expect(box.get(StoryRepository.key), {
+        'version': 999,
+        'note': 'Keep me',
+      }, reason: 'Cancelling a restore must not write');
     }
     expect(failures, isEmpty, reason: failures.join('\n'));
   });

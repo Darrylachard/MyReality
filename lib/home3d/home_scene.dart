@@ -76,14 +76,24 @@ class HomeScene {
 
   static const firstApartment = 'first_apartment';
   static const momsPlace = 'moms_place';
-  static const ids = [firstApartment, momsPlace];
+  static const ids = [
+    firstApartment,
+    momsPlace,
+    'motel',
+    'studio',
+    'one_bedroom',
+    'house',
+  ];
 
-  /// Debug builds only: `--dart-define=MR_HOME=moms_place` shows the other
-  /// starter home (for screenshots). Release builds always use the default.
-  static String get defaultId {
+  /// The scene for the Story's home. Debug builds only:
+  /// `--dart-define=MR_HOME=<id>` forces another home (for screenshots).
+  static String resolve(String homeId) {
     const forced = String.fromEnvironment('MR_HOME');
-    return !kReleaseMode && ids.contains(forced) ? forced : firstApartment;
+    if (!kReleaseMode && ids.contains(forced)) return forced;
+    return ids.contains(homeId) ? homeId : firstApartment;
   }
+
+  static String get defaultId => resolve(firstApartment);
 
   factory HomeScene.fromJson(Map<String, dynamic> m) {
     final tv = m['tv'] as Map<String, dynamic>;
@@ -116,7 +126,9 @@ class HomeScene {
   static Future<HomeScene> load(String id, {AssetBundle? bundle}) =>
       _cache[id] ??= (bundle ?? rootBundle)
           .loadString('assets/home3d/$id/home.json')
-          .then((s) => HomeScene.fromJson(jsonDecode(s) as Map<String, dynamic>))
+          .then(
+            (s) => HomeScene.fromJson(jsonDecode(s) as Map<String, dynamic>),
+          )
           .catchError((Object e) {
             _cache.remove(id);
             throw e;

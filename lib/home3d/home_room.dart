@@ -21,6 +21,9 @@ class HomeRoom extends StatefulWidget {
     required this.activeSubscriptions,
     required this.freshFood,
     required this.onEdit,
+    this.homeId = HomeScene.firstApartment,
+    this.playMoveIn = false,
+    this.onMoveInShown,
     this.customized = false,
     this.reaction = AvatarReaction.neutral,
     this.event = 0,
@@ -44,6 +47,13 @@ class HomeRoom extends StatefulWidget {
 
   /// Called once the delivery was played, skipped or not possible.
   final VoidCallback? onDeliveryShown;
+
+  /// Which home to show (`assets/home3d/<homeId>/`).
+  final String homeId;
+
+  /// Play the short moving-in moment once the new room is ready.
+  final bool playMoveIn;
+  final VoidCallback? onMoveInShown;
 
   @override
   State<HomeRoom> createState() => _HomeRoomState();
@@ -79,7 +89,7 @@ class _HomeRoomState extends State<HomeRoom> {
 
   Future<void> _loadHome() async {
     try {
-      final home = await HomeScene.load(HomeScene.defaultId);
+      final home = await HomeScene.load(HomeScene.resolve(widget.homeId));
       if (!mounted) return;
       setState(() {
         _home = home;
@@ -103,6 +113,16 @@ class _HomeRoomState extends State<HomeRoom> {
   void didUpdateWidget(HomeRoom old) {
     super.didUpdateWidget(old);
     _stage?.dressing = _dressing;
+    if (widget.homeId != old.homeId && _use3d) {
+      _stage?.removeListener(_stageChanged);
+      _stage?.dispose();
+      _stage = null;
+      _home = null;
+      unawaited(_loadHome());
+    }
+    if (widget.playMoveIn && !old.playMoveIn && _stage == null && !_use3d) {
+      widget.onMoveInShown?.call();
+    }
     if (widget.playDelivery && !old.playDelivery) _maybeDeliver();
   }
 
