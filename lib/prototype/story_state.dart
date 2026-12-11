@@ -261,6 +261,19 @@ class MoveRequirement {
   final String? progress;
 }
 
+/// Streak replay result (see [StoryState.streakState]).
+class StreakState {
+  const StreakState(
+    this.streak,
+    this.longest,
+    this.shields,
+    this.shieldUsedOn,
+    this.shieldEarnedOn,
+  );
+  final int streak, longest, shields;
+  final List<String> shieldUsedOn, shieldEarnedOn;
+}
+
 /// A finished Story, kept read-only so its history stays viewable.
 class PastStory {
   PastStory(this.data);
@@ -301,6 +314,9 @@ class StoryState {
   /// Story-only: the daily plan. Saves from before activities existed load
   /// as one timed activity, "Coding", with the old target, Mon–Fri.
   List<Activity> activities = [Activity.legacyCoding(120)];
+
+  /// Story-only: "Life happens" pause days (date key → reason).
+  Map<String, String> pauses = {};
   Map<String, dynamic>? avatar;
   List<WorkEntry> work = [];
   List<PayStub> stubs = [];
@@ -437,16 +453,27 @@ class StoryState {
       .where((d) => progressFor(entry(dateKey(d))).targetMet)
       .length;
   int grossFor(WorkEntry e) =>
-      e.legacy ? 0 : (fraction(e) * 8 * e.wage).round();
+      e.legacy ? 0 : (payFraction(e) * 8 * e.wage).round();
+
+  /// What a day pays on: its completion, 0 on a paused day, plus the
+  /// one-time welcome-back bonus (capped at a full day).
+  double payFraction(WorkEntry? e) {
+    if (e == null || pauses.containsKey(e.day)) return 0;
+    final f = fraction(e);
+    return welcomeBack(e.day) ? math.min(1.0, f + welcomeBackBonus) : f;
+  }
   int wageOn(DateTime date) =>
       raisedFrom != null && dateKey(date).compareTo(raisedFrom!) >= 0
       ? 1770
       : 1720;
+  /// Plan days that count so far: closed ones and today once recorded.
+  /// Paused days never count (no penalty, no progress lost).
   List<DateTime> dueDays(DateTime now) => scheduledDays
       .where(
         (d) =>
-            d.isBefore(dateOnly(now)) ||
-            (dateKey(d) == dateKey(now) && entry(dateKey(d)) != null),
+            !pauses.containsKey(dateKey(d)) &&
+            (d.isBefore(dateOnly(now)) ||
+                (dateKey(d) == dateKey(now) && entry(dateKey(d)) != null)),
       )
       .toList();
   double consistency(DateTime now) {
@@ -457,27 +484,95 @@ class StoryState {
               days.length;
   }
 
-  int streak(DateTime now) {
-    var count = 0;
-    for (final d in dueDays(now).reversed) {
-      // An unfinished current day still has time left; only closed days can
-      // break momentum. Completing today extends the streak immediately.
-      if (dateKey(d) == dateKey(now) && fraction(entry(dateKey(d))) < 1) {
-        continue;
+  int streak(DateTime now) => streakState(now).streak;
+
+  int get longestStreak => streakState(finishDate).longest;
+
+  /// Streak and streak shields, replayed from the recorded days up to
+  /// [now]. Target Met extends the streak; a paused day is skipped (frozen);
+  /// a closed day below target uses a shield if one is held, otherwise
+  /// breaks the streak. Every [shieldRun] Target-Met days in a row earn a
+  /// shield (hold at most [maxShields]). An unfinished today never breaks.
+  StreakState streakState(DateTime now) {
+    final today = dateOnly(now);
+    var streak = 0, longest = 0, run = 0, shields = 0;
+    final used = <String>[], earned = <String>[];
+    for (final d in scheduledDays) {
+      if (d.isAfter(today)) break;
+      final key = dateKey(d);
+      if (pauses.containsKey(key)) continue;
+      if (fraction(entry(key)) >= 1) {
+        streak++;
+        longest = math.max(longest, streak);
+        if (++run == shieldRun) {
+          run = 0;
+          if (shields < maxShields) {
+            shields++;
+            earned.add(key);
+          }
+        }
+      } else if (d == today) {
+        break;
+      } else if (shields > 0) {
+        shields--;
+        used.add(key);
+      } else {
+        streak = 0;
+        run = 0;
       }
-      if (fraction(entry(dateKey(d))) < 1) break;
-      count++;
     }
-    return count;
+    return StreakState(streak, longest, shields, used, earned);
   }
 
-  int get longestStreak {
-    var best = 0, current = 0;
-    for (final d in scheduledDays) {
-      current = fraction(entry(dateKey(d))) == 1 ? current + 1 : 0;
-      best = math.max(best, current);
+  // Safety net (Dec 2026). Constants are easy to tune.
+  static const maxPauses = 3;
+  static const shieldRun = 5;
+  static const maxShields = 2;
+  static const welcomeBackBonus = .10;
+  static const welcomeBackGap = 2;
+
+  int get pausesLeft => math.max(0, maxPauses - pauses.length);
+  bool paused(DateTime date) => pauses.containsKey(dateKey(date));
+
+  /// Whether [day] is the first recorded day after at least
+  /// [welcomeBackGap] missed plan days (paused days don't count either way),
+  /// following some earlier effort in this Story.
+  bool welcomeBack(String day) {
+    final e = entry(day);
+    if (e == null || pauses.containsKey(day) || fraction(e) <= 0) return false;
+    var missed = 0;
+    for (final d in scheduledDays.reversed) {
+      final key = dateKey(d);
+      if (key.compareTo(day) >= 0 || pauses.containsKey(key)) continue;
+      if (fraction(entry(key)) > 0) return missed >= welcomeBackGap;
+      missed++;
     }
-    return best;
+    return false;
+  }
+
+  /// "Life happens": today doesn't count as missed. The streak is frozen,
+  /// there's no Show-Up penalty and no pay for the day. Essentials and rent
+  /// are unchanged (rent goes on hold if Checking is short, as always).
+  void pause(DateTime now, String reason) {
+    final d = dateOnly(now), key = dateKey(now);
+    if (!scheduled(d)) throw StateError('Today isn’t a plan day');
+    if (settledDay(d)) throw StateError('This day is settled and locked');
+    if (pauses.containsKey(key)) throw StateError('Today is already paused');
+    if (pausesLeft == 0) throw StateError('No pause days left this Story');
+    final e = entry(key);
+    if (e?.legacy == true || progressFor(e, d).participated) {
+      throw StateError('You already showed up today, so today counts');
+    }
+    pauses[key] = reason;
+  }
+
+  /// Undoes today's pause (the pause day is given back).
+  void unpause(DateTime now) {
+    final key = dateKey(now);
+    if (settledDay(dateOnly(now))) {
+      throw StateError('This day is settled and locked');
+    }
+    if (pauses.remove(key) == null) throw StateError('Today isn’t paused');
   }
 
   int get pendingGross =>
@@ -637,6 +732,9 @@ class StoryState {
         'This day belongs to a settled pay period and is locked',
       );
     }
+    if (pauses.containsKey(key)) {
+      throw StateError('Today is paused. Undo the pause to record.');
+    }
     final previous = entry(key);
     if (previous?.legacy == true) {
       throw StateError('Today’s legacy check-in has already been paid');
@@ -704,7 +802,7 @@ class StoryState {
       final gross = entries.fold(0, (n, e) => n + grossFor(e));
       final hours = entries
           .where((e) => !e.legacy)
-          .fold<double>(0, (n, e) => n + fraction(e) * 8);
+          .fold<double>(0, (n, e) => n + payFraction(e) * 8);
       final stub = PayStub.calculate(
         dateKey(period),
         dateKey(addDays(end, -1)),
@@ -749,7 +847,9 @@ class StoryState {
       _chargeRent(period, end);
       // The final settlement at Story end charges nothing new.
       if (end.isBefore(finishDate)) _billSubscriptions(dateKey(end));
-      final past = scheduledDays.where((d) => d.isBefore(end)).toList();
+      final past = scheduledDays
+          .where((d) => d.isBefore(end) && !pauses.containsKey(dateKey(d)))
+          .toList();
       final units = past.fold<double>(
         0,
         (n, d) => n + fraction(entry(dateKey(d))),
@@ -1026,6 +1126,7 @@ class StoryState {
     raisedFrom = null;
     work = [];
     stubs = [];
+    pauses = {};
     rentApplies = false;
     begin(
       now,
@@ -1053,6 +1154,7 @@ class StoryState {
     'stubs',
     'rent',
     'activities',
+    'pauses',
   ];
 
   void payArrears(DateTime now) {
@@ -1295,6 +1397,7 @@ class StoryState {
     'rent': rentApplies,
     // Added Dec 2026 (activities); optional on load.
     'activities': activities.map((a) => a.toMap()).toList(),
+    'pauses': pauses,
   };
   factory StoryState.fromMap(Map m) {
     if (m['version'] != 1) throw StateError('Unsupported saved Story version');
@@ -1343,6 +1446,10 @@ class StoryState {
           .toList()
       ..legacyDays = List<String>.from(m['legacyDays'])
       ..legacyStatement = m['legacyStatement']
+      ..pauses = {
+        for (final e in ((m['pauses'] as Map?) ?? const {}).entries)
+          e.key as String: e.value as String,
+      }
       ..activities = ((m['activities'] as List?) ?? const []).isEmpty
           ? [Activity.legacyCoding(m['minutes'] as int)]
           : [

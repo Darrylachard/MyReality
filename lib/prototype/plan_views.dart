@@ -754,3 +754,116 @@ class _OnboardingViewState extends State<OnboardingView> {
     );
   }
 }
+
+/// "Life happens" (replaces Call In): pick a reason, then pause today (the
+/// day doesn't count as missed) or just note it (the old Call In).
+/// Returns (reason, pause) or null.
+class LifeHappensDialog extends StatefulWidget {
+  const LifeHappensDialog({
+    super.key,
+    required this.pausesLeft,
+    required this.maxPauses,
+    this.blocked,
+  });
+  final int pausesLeft, maxPauses;
+
+  /// Why pausing isn't possible today (null = it is).
+  final String? blocked;
+
+  static const reasons = ['Sick', 'Family', 'Overwhelmed', 'Work', 'Other'];
+
+  @override
+  State<LifeHappensDialog> createState() => _LifeHappensDialogState();
+}
+
+class _LifeHappensDialogState extends State<LifeHappensDialog> {
+  String? reason;
+
+  @override
+  Widget build(BuildContext context) {
+    final canPause = widget.blocked == null && widget.pausesLeft > 0;
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Life happens'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('What’s going on?'),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final r in LifeHappensDialog.reasons)
+                ChoiceChip(
+                  key: ValueKey('reason:$r'),
+                  label: Text(r),
+                  selected: reason == r,
+                  onSelected: (_) => setState(() => reason = r),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            canPause
+                ? 'Pause today: your streak and progress stay safe. '
+                      'No pay today. Bills and rent are the same; '
+                      'rent waits if money’s short.'
+                : widget.blocked ??
+                      'No pause days left this Story. You can still note it.',
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '${widget.pausesLeft} of ${widget.maxPauses} pause days left',
+            style: const TextStyle(color: RealityTheme.muted),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('noteOnly'),
+          onPressed: reason == null
+              ? null
+              : () => Navigator.pop(context, (reason!, false)),
+          child: const Text('Just note it'),
+        ),
+        FilledButton(
+          key: const ValueKey('pauseToday'),
+          onPressed: reason == null || !canPause
+              ? null
+              : () => Navigator.pop(context, (reason!, true)),
+          child: const Text('Pause today'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Small shield icons for the streak row.
+class ShieldRow extends StatelessWidget {
+  const ShieldRow({super.key, required this.shields, required this.max});
+  final int shields, max;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: '$shields of $max streak shields',
+    excludeSemantics: true,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < max; i++)
+          Padding(
+            padding: const EdgeInsets.only(left: 2),
+            child: Icon(
+              i < shields ? Icons.shield : Icons.shield_outlined,
+              size: 18,
+              color: i < shields
+                  ? const Color(0xFFB7A8FF)
+                  : RealityTheme.border,
+            ),
+          ),
+      ],
+    ),
+  );
+}

@@ -540,13 +540,13 @@ void main() {
     await closeTop(find.text('Your saved Story timeline'));
 
     if (active) {
-      // Call In reason dialog (the only reason dialog in the app).
-      await reveal(tester, find.text('Call In'));
-      await tester.tap(find.text('Call In'));
+      // Life happens dialog (pause or note a reason).
+      await reveal(tester, find.text('Life happens'));
+      await tester.tap(find.text('Life happens'));
       await tester.pumpAndSettle();
       check('$label absence reason dialog');
-      await scrollIn(inside(SimpleDialog), '$label absence reason dialog');
-      await closeTop(find.byType(SimpleDialog));
+      await scrollIn(inside(AlertDialog), '$label absence reason dialog');
+      await closeTop(find.byType(AlertDialog));
 
       // Daily recap after saving work. Over target, with a note, so every
       // optional line of the recap shows.

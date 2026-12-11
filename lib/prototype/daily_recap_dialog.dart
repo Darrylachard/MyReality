@@ -14,6 +14,9 @@ class DailyRecapDialog extends StatelessWidget {
 
   /// What was recorded, e.g. "45 min · 3/4 habits".
   final String? summary;
+
+  /// First day back after a break: a warm line and the one-time bonus.
+  final bool welcomeBack;
   final AvatarModel? avatar;
   final AvatarReaction reaction;
 
@@ -24,6 +27,7 @@ class DailyRecapDialog extends StatelessWidget {
     required this.earnedHours,
     required this.note,
     this.summary,
+    this.welcomeBack = false,
     this.avatar,
     this.reaction = AvatarReaction.neutral,
   });
@@ -45,6 +49,14 @@ class DailyRecapDialog extends StatelessWidget {
                 event: reaction == AvatarReaction.neutral ? 0 : 1,
               ),
             ),
+          if (welcomeBack) ...[
+            const Text(
+              'Welcome back. Good to see you.',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const Text('+10% on today’s pay, once.'),
+            const SizedBox(height: 12),
+          ],
           Text(summary ?? '${progress.actualMinutes} minutes recorded today'),
           Text('${progress.completionPercent}% of today’s plan'),
           const SizedBox(height: 16),

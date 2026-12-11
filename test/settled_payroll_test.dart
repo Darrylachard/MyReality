@@ -31,7 +31,10 @@ void main() {
     expect(s.pendingGross, 0);
     s.record(DateTime(2026, 10, 5), 20, 'New week', '');
     s.record(DateTime(2026, 10, 5), 60, 'More progress', '');
-    expect(s.pendingGross, 6880);
+    // Oct 5 follows four missed plan days: half a day plus the one-time
+    // welcome-back bonus (+10%).
+    expect(s.welcomeBack('2026-10-05'), isTrue);
+    expect(s.pendingGross, 8256);
   });
 
   test('zero pay and final short periods also lock inclusive boundaries', () {
@@ -104,7 +107,7 @@ void main() {
             MaterialApp(home: PrototypePage(now: () => clock)),
           );
           await tester.pumpAndSettle();
-          final button = find.text(absence ? 'Call In' : 'Update today');
+          final button = find.text(absence ? 'Life happens' : 'Update today');
           await tester.scrollUntilVisible(
             button,
             200,
@@ -115,9 +118,12 @@ void main() {
           await tester.pumpAndSettle();
           if (!absence) {
             await tester.enterText(find.byType(TextFormField).first, '60');
+          } else {
+            await tester.tap(find.text('Sick'));
+            await tester.pumpAndSettle();
           }
           clock = DateTime(2026, 9, 30, 0, 1);
-          await tester.tap(find.text(absence ? 'Sick' : 'Save'));
+          await tester.tap(find.text(absence ? 'Just note it' : 'Save'));
           await tester.pumpAndSettle();
           expect(find.textContaining('The date changed'), findsOneWidget);
           expect(find.text('Added by this update'), findsNothing);
@@ -158,7 +164,7 @@ void main() {
         expect(
           tester
               .widget<OutlinedButton>(
-                find.widgetWithText(OutlinedButton, 'Call In'),
+                find.widgetWithText(OutlinedButton, 'Life happens'),
               )
               .onPressed,
           isNull,

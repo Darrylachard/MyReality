@@ -54,6 +54,21 @@ class LifeFeedback {
         'Payday has arrived. Your statement is in Account.',
       );
     }
+    // First effort after a break: a warm moment, never a guilt screen.
+    if (!before.welcomeBack(day) && after.welcomeBack(day)) {
+      return const LifeFeedback(
+        AvatarReaction.targetMet,
+        'Welcome back. Good to see you.',
+      );
+    }
+    final date = DateTime.parse(day);
+    if (after.streakState(date).shieldEarnedOn.length >
+        before.streakState(date).shieldEarnedOn.length) {
+      return const LifeFeedback(
+        AvatarReaction.targetMet,
+        'Streak shield earned. One missed day is covered.',
+      );
+    }
     final previous = before.progressFor(before.entry(day)).state;
     final current = after.progressFor(after.entry(day)).state;
     if (current.index <= previous.index) return null;

@@ -160,7 +160,14 @@ void main() {
       expect(s.streak(DateTime(2026, 10, 5, 10)), 5);
       s.record(DateTime(2026, 10, 5, 10), 60, 'Still working', '');
       expect(s.streak(DateTime(2026, 10, 5, 10)), 5);
-      expect(s.streak(DateTime(2026, 10, 6)), 0);
+      // Five Target-Met days earned a streak shield; it covers Oct 5.
+      final covered = s.streakState(DateTime(2026, 10, 6));
+      expect(covered.streak, 5);
+      expect(covered.shieldEarnedOn, ['2026-10-02']);
+      expect(covered.shieldUsedOn, ['2026-10-05']);
+      expect(covered.shields, 0);
+      // The next missed day breaks it.
+      expect(s.streak(DateTime(2026, 10, 7)), 0);
       expect(s.longestStreak, 5);
       expect(s.consistency(DateTime(2026, 10, 6)), closeTo(5.5 / 6, .0001));
     },

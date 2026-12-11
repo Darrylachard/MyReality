@@ -352,7 +352,7 @@ class _PrototypePageState extends State<PrototypePage>
             'Showed up',
             '${data.participationDays(now)} / ${data.dueDays(now).length} due days',
           ),
-          line('Streak', '${data.streak(now)} scheduled days'),
+          _streakLine(),
           line(
             'Goals met',
             '${data.targetMetDays} / ${data.scheduledDays.length}',
@@ -412,9 +412,10 @@ class _PrototypePageState extends State<PrototypePage>
               .progressFor(data.entry(dateKey(date)))
               .completion;
           final current = dateKey(date) == dateKey(now);
+          final paused = data.paused(date);
           return Semantics(
             label:
-                '${DateFormat('EEEE MMM d').format(date)}, ${scheduled ? '${(progress * 100).round()} percent recorded' : 'Rest day'}',
+                '${DateFormat('EEEE MMM d').format(date)}, ${paused ? 'Paused' : scheduled ? '${(progress * 100).round()} percent recorded' : 'Rest day'}',
             child: Column(
               children: [
                 Text(
@@ -432,7 +433,12 @@ class _PrototypePageState extends State<PrototypePage>
                     alignment: Alignment.center,
                     children: [
                       CircularProgressIndicator(
-                        value: scheduled ? progress.clamp(0.0, 1.0) : 0,
+                        value: paused
+                            ? 1
+                            : scheduled
+                            ? progress.clamp(0.0, 1.0)
+                            : 0,
+                        color: paused ? const Color(0xFFB7A8FF) : null,
                         strokeWidth: 2,
                         backgroundColor: RealityTheme.elevated,
                       ),
@@ -493,6 +499,27 @@ class _PrototypePageState extends State<PrototypePage>
 
   /// The Today panel's body: status, the day's items and the actions.
   List<Widget> _today(WorkEntry? today) {
+    if (data.paused(now)) {
+      return [
+        Text(
+          'Paused · ${data.pauses[dateKey(now)]}',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const Text('Today doesn’t count as missed. Streak frozen, no pay.'),
+        Text(
+          '${data.pausesLeft} of ${StoryState.maxPauses} pause days left',
+          style: const TextStyle(color: RealityTheme.muted),
+        ),
+        const SizedBox(height: 14),
+        OutlinedButton(
+          key: const ValueKey('undoPause'),
+          onPressed: busy || data.settledDay(now)
+              ? null
+              : () => _change((s) => s.unpause(now)),
+          child: const Text('Undo pause'),
+        ),
+      ];
+    }
     final plan = data.planOn(dateOnly(now));
     final done = data.doneIn(today);
     final progress = data.progressFor(today, dateOnly(now));
@@ -539,12 +566,33 @@ class _PrototypePageState extends State<PrototypePage>
             child: Text(today != null ? 'Update today' : 'Record today'),
           ),
           OutlinedButton(
-            onPressed: locked || progress.targetMet ? null : _callIn,
-            child: const Text('Call In'),
+            onPressed: locked || progress.targetMet ? null : _lifeHappens,
+            child: const Text('Life happens'),
           ),
         ],
       ),
     ];
+  }
+
+  Widget _streakLine() {
+    final st = data.streakState(now);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          const Expanded(child: Text('Streak')),
+          Flexible(
+            child: Text(
+              '${st.streak} days',
+              textAlign: TextAlign.right,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ShieldRow(shields: st.shields, max: StoryState.maxShields),
+        ],
+      ),
+    );
   }
 
   /// One item on the Today panel. A habit is checked with one tap and stays
@@ -1039,7 +1087,7 @@ class _PrototypePageState extends State<PrototypePage>
     final saved = await _change((s) {
       final previous = s.entry(openedDay);
       final previousGross = previous == null ? 0 : s.grossFor(previous);
-      final previousHours = s.fraction(previous) * 8;
+      final previousHours = s.payFraction(previous) * 8;
       s.recordDay(
         submittedAt,
         result['items'],
@@ -1049,7 +1097,7 @@ class _PrototypePageState extends State<PrototypePage>
       );
       savedEntry = s.entry(openedDay)!;
       earnedGross = s.grossFor(savedEntry!) - previousGross;
-      earnedHours = s.fraction(savedEntry) * 8 - previousHours;
+      earnedHours = s.payFraction(savedEntry) * 8 - previousHours;
     }, at: submittedAt);
     if (!saved || !mounted) return;
     await showDialog<void>(
@@ -1057,6 +1105,7 @@ class _PrototypePageState extends State<PrototypePage>
       builder: (_) => DailyRecapDialog(
         progress: data.progressFor(savedEntry),
         summary: _daySummary(data, savedEntry!),
+        welcomeBack: data.welcomeBack(savedEntry!.day),
         earnedGross: earnedGross,
         earnedHours: earnedHours,
         note: savedEntry!.note,
@@ -1084,36 +1133,35 @@ class _PrototypePageState extends State<PrototypePage>
     }, at: submittedAt);
   }
 
-  Future<void> _callIn() async {
+  /// "Life happens": pause today, or just note the reason (the old Call In,
+  /// which never changes pay).
+  Future<void> _lifeHappens() async {
     final openedDay = dateKey(now);
-    final reason = await showDialog<String>(
+    final today = data.entry(openedDay);
+    final result = await showDialog<(String, bool)>(
       context: context,
-      builder: (c) => SimpleDialog(
-        title: const Text('Record an absence'),
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              'Reasons are optional reflection data. They do not change pay. Any work already recorded is kept.',
-            ),
-          ),
-          for (final r in [
-            'Prefer not to say',
-            'Sick',
-            'Family responsibility',
-            'School/work conflict',
-            'Mental recovery/rest',
-            'Other',
-          ])
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(c, r),
-              child: Text(r),
-            ),
-        ],
+      builder: (c) => LifeHappensDialog(
+        pausesLeft: data.pausesLeft,
+        maxPauses: StoryState.maxPauses,
+        blocked: data.progressFor(today, dateOnly(now)).participated
+            ? 'You already showed up today, so today counts. You can note it.'
+            : null,
       ),
     );
-    if (reason == null || !mounted) return;
+    if (result == null || !mounted) return;
+    final (reason, pause) = result;
     final submittedAt = now;
+    if (pause) {
+      await _change((s) {
+        if (dateKey(submittedAt) != openedDay) {
+          throw StateError(
+            'The date changed. Reopen the form for today before saving.',
+          );
+        }
+        s.pause(submittedAt, reason);
+      }, at: submittedAt);
+      return;
+    }
     await _change((s) {
       final old = s.entry(openedDay);
       s.recordDay(

@@ -82,6 +82,39 @@ DebugFixture? debugFixture(String name) {
       return DebugFixture(StoryState(), payday);
     case 'plan': // gym + study + 3 habits, Thursday, today half done
       return DebugFixture(_planStory(), DateTime(2026, 12, 3, 18, 30));
+    case 'pause': // Wednesday paused after two good days
+    case 'welcome': // Mon done, Tue–Thu missed: Friday is a welcome back
+    case 'shields': // 9 Target-Met days in a row: one shield held
+      final s = StoryState()
+        ..begin(
+          start,
+          name: 'Get stronger',
+          outcome: 'Train every planned day',
+          reason: '',
+          nextMonday: false,
+          startHome: Homes.momsPlace,
+          activities: [_t('gym'), _t('bed'), _t('water'), _t('shower')],
+        );
+      s.avatar = AvatarModel(hairStyle: 'curly', skinTone: 'brown').toMap();
+      const full = {'gym': 60, 'bed': 1, 'water': 1, 'shower': 1};
+      if (name == 'pause') {
+        s.recordDay(start, full, '', '');
+        s.recordDay(addDays(start, 1), full, '', '');
+        s.pause(addDays(start, 2), 'Sick');
+        return DebugFixture(s, DateTime(2026, 12, 2, 18, 30));
+      }
+      if (name == 'welcome') {
+        s.recordDay(start, full, '', '');
+        return DebugFixture(s, DateTime(2026, 12, 4, 18, 30));
+      }
+      for (var i = 0; i < 11; i++) {
+        final d = addDays(start, i);
+        if (s.scheduled(d)) {
+          s.settle(d);
+          s.recordDay(d, full, '', '');
+        }
+      }
+      return DebugFixture(s, DateTime(2026, 12, 10, 18, 30));
   }
   return _housingFixture(name);
 }
