@@ -1663,7 +1663,7 @@ class StoryState {
           consistency(now) < .8 ||
           savings < product.$2) {
         throw StateError(
-          'Finish your deliverable, reach 80% weighted plan completion and save \$400',
+          'Finish what you set out to do, reach 80% weighted plan completion and save \$400',
         );
       }
       ledger.add(

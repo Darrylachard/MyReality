@@ -485,7 +485,8 @@ class _PrototypePageState extends State<PrototypePage>
           ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(data.deliverable),
+            title: const Text('I finished what I set out to do'),
+            subtitle: Text(data.deliverable),
 
             value: data.deliverableDone,
             onChanged: busy
@@ -504,8 +505,8 @@ class _PrototypePageState extends State<PrototypePage>
             line('Saved toward your reward', dollars(data.savings)),
             Text(
               data.deliverableDone
-                  ? 'Deliverable completed.'
-                  : 'Deliverable incomplete',
+                  ? 'You finished what you set out to do.'
+                  : 'Not finished yet. It still counts.',
             ),
             const SizedBox(height: 14),
             Text(
@@ -995,7 +996,7 @@ class _PrototypePageState extends State<PrototypePage>
               'Dates',
               '${shortDate(s.startDate)} – ${shortDate(s.lastDate)}',
             ),
-            line('Deliverable', p.deliverableDone ? 'Done' : 'Not done'),
+            line('Finished what I set out to do', p.deliverableDone ? 'Yes' : 'Not yet'),
             line('Progress', '${(p.progress * 100).round()}%'),
             line('Goals met', '${p.targetMet} / ${p.scheduled}'),
             line('Longest streak', '${s.longestStreak} days'),
@@ -1298,6 +1299,7 @@ class _PrototypePageState extends State<PrototypePage>
       builder: (_) => StorySetupDialog(
         askGoal: data.goalMonths == null,
         storyDays: Journey.storyDaysFor(data.goal),
+        goalMonths: data.goalMonths,
         askStart: data.home == null && startHome == null,
         startHome: startHome,
         templateId: templateId,
@@ -1755,6 +1757,7 @@ class StorySetupDialog extends StatefulWidget {
     super.key,
     this.askGoal = false,
     this.storyDays = 21,
+    this.goalMonths,
     this.askStart = false,
     this.initial,
     this.startHome,
@@ -1774,6 +1777,9 @@ class StorySetupDialog extends StatefulWidget {
 
   /// The Story's length when the goal isn't asked here.
   final int storyDays;
+
+  /// The goal length when it isn't asked here.
+  final int? goalMonths;
 
   /// Prefill (title, outcome, why, activities) for the next Story.
   final Map<String, dynamic>? initial;
@@ -1819,17 +1825,11 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
     super.dispose();
   }
 
-  String get _rules {
-    final days = {
-      for (final a
-          in plan.where((a) => a.timed).isEmpty
-              ? plan
-              : plan.where((a) => a.timed))
-        ...a.days,
-    };
-    return '${_storyDays ~/ 7} weeks · Plan days: ${days.isEmpty ? '–' : daysLabel(days)}\n'
-        'Reward: \$400 saved + deliverable + 80% progress';
-  }
+  String get _rules => setupRulesLine(
+    goalMonths: widget.askGoal ? goalMonths : widget.goalMonths,
+    storyDays: _storyDays,
+    plan: plan,
+  );
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -1866,7 +1866,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
             ),
             maxLength: 200,
             validator: (v) =>
-                v!.trim().isEmpty ? 'Choose a concrete deliverable' : null,
+                v!.trim().isEmpty ? 'Say what you want to finish' : null,
           ),
           PlanEditor(
             plan: plan,
@@ -2146,4 +2146,24 @@ class RestoreConfirmDialog extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The setup dialog's summary, in journey terms: "3-month goal · first
+/// chapter: 3 weeks · Plan days Mon–Fri" and the chapter reward.
+String setupRulesLine({
+  required int? goalMonths,
+  required int storyDays,
+  required List<Activity> plan,
+}) {
+  final timed = plan.where((a) => a.timed);
+  final days = {for (final a in timed.isEmpty ? plan : timed) ...a.days};
+  final weeks = storyDays ~/ 7;
+  final goal = goalMonths == null
+      ? 'This chapter: $weeks weeks'
+      : storyDays >= Journey.daysFor(goalMonths)
+      ? '$goalMonths-month goal: one $weeks-week chapter'
+      : '$goalMonths-month goal · chapter: $weeks weeks';
+  return '$goal · Plan days ${days.isEmpty ? '–' : daysLabel(days)}\n'
+      'Chapter reward: save \$400, finish what you set out to do, '
+      'and do 80% of your plan';
 }
