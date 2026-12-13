@@ -5,6 +5,7 @@ import 'clock.dart';
 import 'daily_progress.dart';
 import 'homes.dart';
 import 'journey.dart';
+import 'raises.dart';
 import 'shop_catalog.dart';
 
 String dateKey(DateTime value) {
@@ -18,8 +19,8 @@ DateTime addDays(DateTime d, int count) =>
 
 /// Fixed, deliberately narrow 2026 Ontario simulation: weekly regular pay,
 /// standard personal credits, CPP-eligible adult, one three-week employer.
-/// Maximum prototype wage is $17.70, so higher brackets / annual caps cannot
-/// be reached. Do not reuse this as a general-purpose payroll calculator.
+/// Maximum prototype wage is $22.30 (six raises, see raises.dart), about
+/// $46k a year, so higher brackets / annual caps cannot be reached. Do not reuse this as a general-purpose payroll calculator.
 class PayStub {
   final String periodStart, periodEnd, payday;
   final int gross, federal, ontario, cpp, ei;
@@ -49,7 +50,7 @@ class PayStub {
     double hours,
     int wage,
   ) {
-    if (gross < 0 || gross > 70800) {
+    if (gross < 0 || gross > Raises.topWage * 40) {
       throw StateError('Pay outside prototype limits');
     }
     final g = gross / 100;
@@ -320,7 +321,16 @@ class StoryState {
   int goalCents = 40000;
   String reward = 'My upgraded workspace';
   bool deliverableDone = false;
+
+  /// Story-only: the payday of the first raise earned in this Story (shown
+  /// in its history). Wages come from [raises].
   String? raisedFrom;
+
+  /// Life state (task 13): consistency raises, kept for good.
+  List<Raise> raises = [];
+
+  /// Raises the user has seen celebrated (the rest show on next open).
+  int raisesSeen = 0;
 
   /// Story-only: the daily plan. Saves from before activities existed load
   /// as one timed activity, "Coding", with the old target, Mon–Fri.
@@ -631,10 +641,84 @@ class StoryState {
     return welcomeBack(e.day) ? math.min(1.0, f + welcomeBackBonus) : f;
   }
 
-  int wageOn(DateTime date) =>
-      raisedFrom != null && dateKey(date).compareTo(raisedFrom!) >= 0
-      ? 1770
-      : 1720;
+  /// The hourly wage on [date]: the base plus every raise in effect.
+  int wageOn(DateTime date) {
+    final key = dateKey(date);
+    return Raises.baseWage +
+        raises
+            .where((r) => r.from.compareTo(key) <= 0)
+            .fold(0, (n, r) => n + r.cents);
+  }
+
+  /// Tests only: off to compare a journey with and without raises.
+  static bool raisesEnabled = true;
+
+  /// Raises earned on the current goal (journey).
+  int get raisesThisGoal {
+    final js = journeyStart;
+    if (js == null) return 0;
+    final key = dateKey(js);
+    return raises.where((r) => r.goal == key).length;
+  }
+
+  /// Another raise is still possible on this goal and in a lifetime.
+  bool get canEarnRaise =>
+      raisesThisGoal < Raises.perGoal && raises.length < Raises.lifetime;
+
+  /// Progress toward the next raise: full-day equivalents since the last
+  /// raise on this goal and the recent average (paused days left out),
+  /// counting plan days before [until] (default: all closed days).
+  (double units, double recent) raiseProgress(DateTime until) {
+    final js = journeyStart;
+    if (js == null) return (0, 0);
+    final since = raises.isEmpty ? null : raises.last.from;
+    bool counts(DateTime d) =>
+        !d.isBefore(js) &&
+        d.isBefore(until) &&
+        (since == null || dateKey(d).compareTo(since) >= 0);
+    final days = <double>[
+      for (final p in history)
+        for (final (d, f) in p.dueFractions)
+          if (counts(d)) f,
+      for (final d in scheduledDays)
+        if (counts(d) && !pauses.containsKey(dateKey(d)))
+          fraction(entry(dateKey(d))),
+    ];
+    final units = days.fold<double>(0, (n, f) => n + f);
+    final recent = days.length > Raises.recentDays
+        ? days.sublist(days.length - Raises.recentDays)
+        : days;
+    final score = recent.isEmpty
+        ? 0.0
+        : recent.fold<double>(0, (n, f) => n + f) / recent.length;
+    return (units, score);
+  }
+
+  /// On a payday: a raise when consistency earned one (10 full-day
+  /// equivalents since the last raise at 90%+ recent completion). Takes
+  /// effect from [end], the next pay period. Never taken away.
+  void _checkRaise(DateTime end) {
+    if (!raisesEnabled || !canEarnRaise) return;
+    final (units, score) = raiseProgress(end);
+    if (units < Raises.units - 1e-9 || score < Raises.recentBar - 1e-9) {
+      return;
+    }
+    final from = dateKey(end);
+    raises.add(
+      Raise(from: from, goal: dateKey(journeyStart!), cents: Raises.stepCents),
+    );
+    raisedFrom ??= from;
+    final wage = _money(wageOn(end));
+    _send(
+      'Work',
+      'You earned a raise: $wage/h',
+      'You kept showing up, day after day. From this pay period you earn '
+          '$wage an hour. Consistency pays. Treat yourself a little. '
+          '– Sam, your manager',
+      from,
+      id: 'raise:$from',
+    );
+  }
 
   /// Plan days that count so far: closed ones and today once recorded.
   /// Paused days never count (no penalty, no progress lost).
@@ -696,6 +780,11 @@ class StoryState {
 
   // Safety net (Dec 2026). Constants are easy to tune.
   static const maxPauses = 3;
+
+  /// Essentials per scheduled plan day, and the most arrears can reach
+  /// (one starter week). No late fees.
+  static const essentialsPerDay = 6000;
+  static const maxArrears = 30000;
   static const shieldRun = 5;
   static const maxShields = 2;
   static const welcomeBackBonus = .10;
@@ -828,7 +917,7 @@ class StoryState {
           targetMinutes,
           'Check-in completed before migration; already paid.',
           '',
-          1720,
+          Raises.baseWage,
           legacy: true,
         ),
       );
@@ -1146,12 +1235,14 @@ class StoryState {
           ),
         );
       }
-      // Simple prototype essentials: $64 per scheduled weekday, settled after
-      // payroll. Arrears never exceed one $320 starter week; no late fees.
+      // Simple prototype essentials: $60 per scheduled weekday, settled after
+      // payroll. Arrears never exceed one $300 starter week; no late fees.
+      // (Was $64 / $320 until task 13: tuned so ~50% effort covers
+      // essentials and starter rent with little left over.)
       final days = scheduledDays
           .where((d) => !d.isBefore(period) && d.isBefore(end))
           .length;
-      final due = arrears + days * 6400;
+      final due = arrears + days * essentialsPerDay;
       final paid = math.min(checking, due);
       if (paid > 0) {
         ledger.add(
@@ -1165,25 +1256,11 @@ class StoryState {
           ),
         );
       }
-      arrears = math.min(32000, due - paid);
+      arrears = math.min(maxArrears, due - paid);
       _chargeRent(period, end);
       // The final settlement at Story end charges nothing new.
       if (end.isBefore(finishDate)) _billSubscriptions(dateKey(end));
-      final past = scheduledDays
-          .where((d) => d.isBefore(end) && !pauses.containsKey(dateKey(d)))
-          .toList();
-      final units = past.fold<double>(
-        0,
-        (n, d) => n + fraction(entry(dateKey(d))),
-      );
-      final recent = past.length > 20 ? past.sublist(past.length - 20) : past;
-      final score = recent.isEmpty
-          ? 0
-          : recent.fold<double>(0, (n, d) => n + fraction(entry(dateKey(d)))) /
-                recent.length;
-      if (raisedFrom == null && units >= 10 && score >= .9) {
-        raisedFrom = dateKey(end);
-      }
+      _checkRaise(end);
     }
   }
 
@@ -1337,7 +1414,8 @@ class StoryState {
       ? null
       : history.last.progress;
 
-  bool get raiseEverEarned => raisedFrom != null || history.any((p) => p.raise);
+  bool get raiseEverEarned =>
+      raises.isNotEmpty || raisedFrom != null || history.any((p) => p.raise);
 
   /// The checklist for moving into [id], in display order: the journey
   /// milestone, the consistency bar, the deposit and no rent on hold. A
@@ -1740,6 +1818,9 @@ class StoryState {
     'days': storyDays,
     // Added Dec 12 2026 (clock in); optional on load.
     'clock': clock?.toMap(),
+    // Added Dec 12 2026 (task 13, consistency raises); optional on load.
+    'raises': raises.map((r) => r.toMap()).toList(),
+    'raisesSeen': raisesSeen,
   };
   factory StoryState.fromMap(Map m) {
     if (m['version'] != 1) throw StateError('Unsupported saved Story version');
@@ -1747,7 +1828,7 @@ class StoryState {
     final home = m.containsKey('home')
         ? m['home'] as String?
         : Homes.firstApartment;
-    return StoryState()
+    final s = StoryState()
       ..home = home
       ..startHome = m.containsKey('startHome')
           ? m['startHome'] as String?
@@ -1815,5 +1896,30 @@ class StoryState {
               for (final a in m['activities'] as List)
                 Activity.fromMap(a as Map),
             ];
+    if (m.containsKey('raises')) {
+      s.raises = [for (final r in m['raises'] as List) Raise.fromMap(r as Map)];
+      s.raisesSeen = (m['raisesSeen'] as int?) ?? s.raises.length;
+    } else {
+      // Saves from before task 13: a raise from the old one-per-Story rule
+      // (+$0.50, lost at the next Story) becomes one permanent raise from
+      // its first date. Nobody is made worse off; it shows as already seen.
+      final old = [
+        for (final p in s.history)
+          if (p.data['raise'] is String) p.data['raise'] as String,
+        ?s.raisedFrom,
+      ]..sort();
+      if (old.isNotEmpty) {
+        final js = s.journeyStart;
+        s.raises = [
+          Raise(
+            from: old.first,
+            goal: js == null ? old.first : dateKey(js),
+            cents: Raises.stepCents,
+          ),
+        ];
+      }
+      s.raisesSeen = s.raises.length;
+    }
+    return s;
   }
 }

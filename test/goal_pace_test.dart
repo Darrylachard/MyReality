@@ -213,13 +213,14 @@ void main() {
       });
     }
 
-    test('half effort (60 of 120 min) just covers essentials: stays put', () {
-      // Report 10's question. Pay at exactly 50% covers the $64/day
-      // essentials and little more, so rent goes on hold (no fees) and the
-      // user stays at the start, never moved down. Flagged for Darryl.
+    test('half effort (60 of 120 min) pays its way but stays put', () {
+      // Task 13 (Darryl): at 50% the $60/day essentials and the starter
+      // rent are paid with a couple of dollars left over a week, too little
+      // for a deposit, so the user stays at the start, never moved down.
       final run = play(3, (_) => .5, extraDays: 7);
       expect(run.top, 0);
       expect(run.s.home, Homes.momsPlace);
+      expect(run.s.rentOwed, 0);
     });
   });
 

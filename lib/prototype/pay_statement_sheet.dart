@@ -12,7 +12,11 @@ class PayStatementSheet extends StatelessWidget {
     super.key,
     required this.stub,
     required this.history,
+    this.raiseWage,
   });
+
+  /// A raise earned on this payday: the new hourly wage (from next period).
+  final int? raiseWage;
 
   String money(int cents) => '\$${(cents / 100).toStringAsFixed(2)}';
 
@@ -129,6 +133,26 @@ class PayStatementSheet extends StatelessWidget {
                           stub.hours.toStringAsFixed(2),
                         ),
                         _detail('Hourly game wage', '${money(stub.wage)}/hr'),
+                        if (raiseWage != null)
+                          Container(
+                            key: const Key('statement-raise'),
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(top: 6),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: RealityTheme.accent.withValues(
+                                alpha: .14,
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              'Raise earned: ${money(raiseWage!)}/hr from '
+                              'the next pay period. Consistency pays.',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                         const SizedBox(height: 8),
                         _table([
                           _row('Earnings', 'Current', 'YTD', bold: true),

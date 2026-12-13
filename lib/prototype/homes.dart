@@ -9,7 +9,7 @@
 /// see journey.dart: the journey milestone for the step, the home's
 /// consistency bar, and the money (a deposit scaled to the goal length, and
 /// no rent on hold). Numbers are tuned to the real wage, tax and
-/// $64/workday essentials math in story_state.dart and proven in
+/// $60/workday essentials math in story_state.dart and proven in
 /// test/goal_pace_test.dart for goals of 1 to 12 months.
 library;
 

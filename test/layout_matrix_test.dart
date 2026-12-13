@@ -1291,4 +1291,58 @@ void main() {
     }
     expect(failures, isEmpty, reason: failures.join('\n'));
   });
+
+  testWidgets('raise card and pay statement lay out (session 13)', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final failures = <String>[];
+    final box = Hive.box<dynamic>('account');
+    final f = debugFixture('raise')!;
+    expect(f.story.raises.length, greaterThan(f.story.raisesSeen));
+    final raiseStub = PayStub.calculate(
+      '2026-11-16',
+      '2026-11-22',
+      '2026-11-23',
+      61920,
+      36,
+      1720,
+    );
+    for (final c in _cases) {
+      void check(String where) {
+        final error = tester.takeException();
+        if (error != null) {
+          failures.add('$where — $c: ${error.toString().split('\n').first}');
+        }
+      }
+
+      await box.clear();
+      await box.put(StoryRepository.key, f.story.toMap());
+      failures.addAll(
+        await pumpCase(tester, c, PrototypePage(now: () => f.now), 'Raise'),
+      );
+      expect(find.byKey(const ValueKey('raiseCard')), findsOneWidget);
+      await scrollThrough(tester, check, 'Raise card');
+      await tester.pumpWidget(const SizedBox());
+      failures.addAll(
+        await pumpCase(
+          tester,
+          c,
+          Scaffold(
+            body: PayStatementSheet(
+              stub: raiseStub,
+              history: [raiseStub],
+              raiseWage: 1805,
+            ),
+          ),
+          'Raise statement',
+        ),
+      );
+      expect(find.byKey(const Key('statement-raise')), findsOneWidget);
+      await scrollThrough(tester, check, 'Raise statement');
+      await tester.pumpWidget(const SizedBox());
+    }
+    expect(failures, isEmpty, reason: failures.join('\n'));
+  });
 }

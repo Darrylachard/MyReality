@@ -18,12 +18,12 @@ void main() {
     s.ledger.add(
       MoneyEntry('gift', '', 'Test opening', 'savings', 'opening', 40000),
     );
-    expect(s.arrears, 32000);
-    s.transfer(s.finishDate, 32000, toSavings: false);
+    expect(s.arrears, 30000);
+    s.transfer(s.finishDate, 30000, toSavings: false);
     s.payArrears(s.finishDate);
     expect(s.arrears, 0);
     expect(s.checking, 0);
-    expect(s.savings, 8000);
+    expect(s.savings, 10000);
   });
 
   test(
@@ -107,16 +107,16 @@ void main() {
       }
       s.settle(s.finishDate);
       expect(s.stubs.length, 3);
-      expect(s.stubs.map((p) => p.gross), [68800, 68800, 70800]);
+      expect(s.stubs.map((p) => p.gross), [68800, 68800, 72200]);
       expect(s.raisedFrom, '2026-10-12');
-      expect(s.checking, 71383); // net - essentials - \$60 starter rent
+      expect(s.checking, 78348); // net - essentials - \$60 starter rent
       expect(s.pendingGross, 0);
       expect(s.consistency(s.finishDate), 1);
       expect(s.longestStreak, 15);
       final entries = s.ledger.length;
       s.settle(DateTime(2026, 12, 31));
       expect(s.ledger.length, entries);
-      expect(s.checking, 71383); // net - essentials - \$60 starter rent
+      expect(s.checking, 78348); // net - essentials - \$60 starter rent
       expect(s.arrears, 0);
     },
   );
@@ -140,7 +140,7 @@ void main() {
         s.ledger
             .where((e) => e.category == 'expense')
             .fold<int>(0, (n, e) => n - e.cents),
-        96000,
+        90000, // 15 plan days × $60 essentials
       );
       expect(s.pendingGross, 0);
     },
@@ -183,7 +183,7 @@ void main() {
       final absent = story(DateTime(2026, 9, 28));
       absent.settle(DateTime(2026, 12, 1));
       expect(absent.checking, 0);
-      expect(absent.arrears, 32000);
+      expect(absent.arrears, 30000);
       expect(absent.raisedFrom, isNull);
     },
   );

@@ -36,6 +36,7 @@ import 'clock.dart';
 import 'clock_views.dart';
 import 'goal_views.dart';
 import 'journey.dart';
+import 'raise_views.dart';
 import '../home3d/home_scene.dart' show HomeScene, HomeDressing, PropRequest;
 
 String dollars(int cents) =>
@@ -385,6 +386,13 @@ class _PrototypePageState extends State<PrototypePage>
           busy: busy,
           onNewGoal: _newGoal,
           onKeepGoing: () => _change((s) => s.journeyAck = true),
+        ),
+      if (data.raises.length > data.raisesSeen)
+        RaiseCard(
+          data: data,
+          avatar: AvatarModel.fromMap(data.avatar),
+          busy: busy,
+          onDone: () => _change((s) => s.raisesSeen = s.raises.length),
         ),
       if (data.started) _weekStrip(),
       if (data.started) _scene(),
@@ -1132,18 +1140,17 @@ class _PrototypePageState extends State<PrototypePage>
         ),
         line('Pending gross earnings', dollars(data.pendingGross)),
         line('Current game wage', '${dollars(data.wageOn(now))}/hour'),
-        const Text('Weekly pay · Essentials: \$64 per plan day'),
+        Text(
+          'Weekly pay · Essentials: '
+          '${dollars(StoryState.essentialsPerDay)} per plan day',
+        ),
         if (data.rentApplies && data.homeInfo != null)
           Text(
             'Then ${data.homeInfo!.rentLabel.split(' · ').first.toLowerCase()}: '
             '${dollars(data.homeInfo!.weeklyRentCents)} / week',
           ),
         const SizedBox(height: 8),
-        Text(
-          data.raisedFrom == null
-              ? 'Raise: 10 full-day equivalents + 90% recent progress'
-              : 'Raise earned! Your rate increased from ${data.raisedFrom}.',
-        ),
+        RaiseProgressLine(data: data, now: now),
       ],
       const SizedBox(height: 8),
       const Text('Simulated pay · CAD'),
@@ -1648,7 +1655,14 @@ class _PrototypePageState extends State<PrototypePage>
     constraints: const BoxConstraints(maxWidth: 780),
     builder: (c) => FractionallySizedBox(
       heightFactor: .94,
-      child: PayStatementSheet(stub: p, history: List.of(data.stubs)),
+      child: PayStatementSheet(
+        stub: p,
+        history: List.of(data.stubs),
+        raiseWage: switch (raiseOn(data, p.payday)) {
+          final r? => wageAfter(data, r),
+          null => null,
+        },
+      ),
     ),
   );
 

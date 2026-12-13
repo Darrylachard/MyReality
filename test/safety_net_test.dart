@@ -46,8 +46,8 @@ void main() {
       final s = story()..pause(day(0), 'Family');
       s.settle(day(7));
       expect(s.stubs.single.gross, 0);
-      // 5 × $64 essentials go to arrears (capped), rent goes on hold.
-      expect(s.arrears, 32000);
+      // 5 × $60 essentials go to arrears (capped), rent goes on hold.
+      expect(s.arrears, 30000);
       expect(s.rentOwed, 2000);
     });
 

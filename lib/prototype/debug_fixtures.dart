@@ -77,6 +77,27 @@ DebugFixture? debugFixture(String name) {
   }
 
   switch (name) {
+    case 'raise': // two full weeks at the gym: the first raise lands today
+      final r = StoryState()
+        ..begin(
+          start,
+          name: 'Get stronger',
+          outcome: 'Train every planned day',
+          reason: '',
+          nextMonday: false,
+          startHome: Homes.momsPlace,
+          activities: [_t('gym')],
+          goalMonths: 3,
+        );
+      r.avatar = AvatarModel(hairStyle: 'curly', skinTone: 'brown').toMap();
+      final day3 = DateTime(2026, 12, 14, 18, 30);
+      for (var i = 0; i < 14; i++) {
+        final d = addDays(start, i);
+        r.settle(d);
+        if (r.scheduled(d)) r.record(d, 60, 'Session', '');
+      }
+      r.settle(day3);
+      return DebugFixture(r, day3);
     case 'shop': // payday, money to spend, nothing bought yet
       return DebugFixture(paidWeek(), payday);
     case 'tv': // every subscription, food bought today
@@ -237,7 +258,7 @@ DebugFixture? _housingFixture(String name) {
         s.settle(DateTime(2026, 12, 21));
       } else {
         for (var k = 0; k < 5; k++) {
-          s.record(addDays(s.startDate, k), 60, 'Session', '');
+          s.record(addDays(s.startDate, k), 55, 'Session', '');
         }
         s.settle(DateTime(2026, 12, 7));
       }
@@ -390,6 +411,7 @@ DebugFixture? _journeyFixture(String name) {
     if (next != null && s.canMove(d, next.id)) s.moveTo(d, next.id);
   }
   s.markAllRead();
+  s.raisesSeen = s.raises.length;
   return DebugFixture(s, DateTime(last.year, last.month, last.day, 18, 30));
 }
 
