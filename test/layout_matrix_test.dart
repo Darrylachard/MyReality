@@ -23,6 +23,7 @@ import 'package:projects/prototype/activities.dart';
 import 'package:projects/prototype/daily_recap_dialog.dart';
 import 'package:projects/prototype/debug_fixtures.dart';
 import 'package:projects/prototype/pay_statement_sheet.dart';
+import 'package:projects/prototype/plan_views.dart';
 import 'package:projects/prototype/prototype_page.dart';
 import 'package:projects/prototype/story_repository.dart';
 import 'package:projects/prototype/tour_page.dart';
@@ -1342,6 +1343,89 @@ void main() {
       expect(find.byKey(const Key('statement-raise')), findsOneWidget);
       await scrollThrough(tester, check, 'Raise statement');
       await tester.pumpWidget(const SizedBox());
+    }
+    expect(failures, isEmpty, reason: failures.join('\n'));
+  });
+
+  testWidgets('where and how you get there lay out (session 13)', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final failures = <String>[];
+    final box = Hive.box<dynamic>('account');
+    for (final c in _cases) {
+      void check(String where) {
+        final error = tester.takeException();
+        if (error != null) {
+          failures.add('$where — $c: ${error.toString().split('\n').first}');
+        }
+      }
+
+      // Account: Getting there (commute + where each activity happens).
+      final f = debugFixture('clock_ready')!;
+      await box.clear();
+      await box.put(StoryRepository.key, f.story.toMap());
+      failures.addAll(
+        await pumpCase(tester, c, PrototypePage(now: () => f.now), 'Account'),
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Account'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final where = find.byKey(const ValueKey('where:gym'));
+      await tester.scrollUntilVisible(
+        where,
+        200,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 200,
+      );
+      await tester.pumpAndSettle();
+      check('Getting there panel');
+      await tester.tap(where);
+      await tester.pumpAndSettle();
+      check('Where dialog');
+      await scrollThrough(
+        tester,
+        check,
+        'Where dialog',
+        scrollable: find
+            .descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(find.text('Cancel').last);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+
+      // The activity editor with the Where picker, and the setup dialog
+      // with the commute picker.
+      for (final (label, dialog) in [
+        ('Activity editor', const ActivityEditDialog(kind: ActivityKind.timed)),
+        (
+          'Setup with commute',
+          StorySetupDialog(
+            goalMonths: 3,
+            initial: {
+              'title': 'Get stronger',
+              'outcome': 'Train',
+              'why': '',
+              'activities': [ActivityTemplates.byId('gym')!.make()],
+            },
+          ),
+        ),
+      ]) {
+        failures.addAll(
+          await pumpCase(tester, c, Scaffold(body: dialog), label),
+        );
+        await scrollThrough(tester, check, label);
+        await tester.pumpWidget(const SizedBox());
+      }
     }
     expect(failures, isEmpty, reason: failures.join('\n'));
   });

@@ -7,9 +7,10 @@ import 'activities.dart';
 import 'clock.dart';
 import 'story_state.dart';
 
-/// How the character gets there. TRANSPORT LADDER HOOK: later rungs pick a
-/// bike, bus or car clip here from the life state; today everyone walks.
-CommuteClip commuteFor(StoryState s) => CommuteClip.walk;
+/// How the character gets there: the user's real way (walk, bus or bike).
+/// TRANSPORT LADDER HOOK: later rungs (used car, dream car) return their
+/// own clips here.
+CommuteClip commuteFor(StoryState s) => CommuteClip.byId(s.commute.name);
 
 /// What the character carries out: a gym bag for fitness, else a backpack.
 String bagFor(Activity? a) =>
@@ -80,7 +81,11 @@ class ClockBanner extends StatelessWidget {
                 TextButton(
                   key: const ValueKey('clockCancel'),
                   onPressed: onCancel,
-                  child: const Text('Didn’t go'),
+                  child: Text(
+                    story.clockActivity?.place == Place.home
+                        ? 'Didn’t do it'
+                        : 'Didn’t go',
+                  ),
                 ),
               ],
             ),
@@ -134,7 +139,7 @@ class ForgotClockDialog extends StatelessWidget {
         TextButton(
           key: const ValueKey('forgotCancel'),
           onPressed: () => Navigator.pop(context, ForgotChoice.cancel),
-          child: const Text('Didn’t go'),
+          child: Text(place == null ? 'Didn’t do it' : 'Didn’t go'),
         ),
         TextButton(
           key: const ValueKey('forgotEndTime'),

@@ -182,6 +182,16 @@ class HomeStage extends Avatar3dStage {
     notifyListeners();
   }
 
+  /// Clocked in at home: the character stays in the room and works (at
+  /// the desk once the set has a desk spot).
+  bool get working => _working;
+  bool _working = false;
+  set working(bool value) {
+    if (value == _working) return;
+    _working = value;
+    notifyListeners();
+  }
+
   bool get delivering => _delivery != null;
 
   /// For tests and tools: true while the street shot is on screen.

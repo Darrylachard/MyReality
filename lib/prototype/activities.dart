@@ -17,6 +17,10 @@ library;
 
 import 'dart:math' as math;
 
+import 'places.dart';
+
+export 'places.dart';
+
 enum ActivityKind { timed, habit }
 
 /// Room-prop families (see assets/home3d/props/catalog.json). A custom
@@ -46,7 +50,16 @@ class Activity {
     this.minutes = 0,
     this.days = weekdays,
     required this.category,
-  });
+    Place? place,
+    // A private field can't be a named initializing formal.
+    // ignore: prefer_initializing_formals
+  }) : _place = place;
+
+  /// Where it happens (task 13): a place out, or at home. Null means the
+  /// default for this kind of activity, see [ActivityTemplates.placeFor].
+  final Place? _place;
+  Place get place =>
+      _place ?? ActivityTemplates.placeFor(id, name, category, kind);
 
   /// Unique within a Story; recorded work is keyed by it.
   final String id;
@@ -71,6 +84,7 @@ class Activity {
     int? minutes,
     Set<int>? days,
     PropCategory? category,
+    Place? place,
   }) => Activity(
     id: id,
     name: name ?? this.name,
@@ -78,6 +92,7 @@ class Activity {
     minutes: minutes ?? this.minutes,
     days: days ?? this.days,
     category: category ?? this.category,
+    place: place ?? _place,
   );
 
   Map<String, dynamic> toMap() => {
@@ -87,6 +102,8 @@ class Activity {
     'minutes': minutes,
     'days': (days.toList()..sort()),
     'category': category.name,
+    // Added Dec 12 2026 (task 13); optional on load.
+    if (_place != null) 'place': _place.name,
   };
 
   factory Activity.fromMap(Map m) => Activity(
@@ -96,6 +113,7 @@ class Activity {
     minutes: (m['minutes'] as int?) ?? 0,
     days: {for (final d in m['days'] as List) d as int},
     category: PropCategory.byName(m['category']),
+    place: Place.byName(m['place'] as String?),
   );
 
   /// What an existing (pre-activities) Story becomes: one timed activity,
@@ -116,11 +134,12 @@ class Activity {
       other.kind == kind &&
       other.minutes == minutes &&
       other.category == category &&
+      other.place == place &&
       other.days.length == days.length &&
       other.days.containsAll(days);
 
   @override
-  int get hashCode => Object.hash(id, name, kind, minutes, category);
+  int get hashCode => Object.hash(id, name, kind, minutes, category, place);
 }
 
 /// One entry in the setup pickers.
@@ -222,6 +241,43 @@ class ActivityTemplates {
     ),
     ActivityTemplate('walk', 'Walk', ActivityKind.habit, PropCategory.fitness),
   ];
+
+  /// The default place for an activity (the user can change it): Gym →
+  /// Gym, running → Park, yoga → At home, coding → At home, study →
+  /// Library, a class → Campus, reading → At home, business → Office, a
+  /// work shift → Job site, music or art → Studio, habits → At home.
+  static Place placeFor(
+    String id,
+    String name,
+    PropCategory category,
+    ActivityKind kind,
+  ) {
+    if (kind == ActivityKind.habit) return Place.home;
+    final n = name.toLowerCase();
+    // Words must start a word ("run" in "Running", not in "brunch").
+    bool any(List<String> words) =>
+        words.any((w) => RegExp('(^|[^a-z])${RegExp.escape(w)}').hasMatch(n));
+    if (id == 'gym') return Place.gym;
+    if (id == 'business') return Place.office;
+    if (id == 'reading') return Place.home;
+    if (any(['shift', 'warehouse', 'job site', 'worksite', 'construction'])) {
+      return Place.jobSite;
+    }
+    if (any(['run', 'jog', 'hik', 'walk'])) return Place.park;
+    if (any(['yoga', 'stretch', 'pilates', 'home workout'])) return Place.home;
+    if (any(['class', 'lecture', 'campus', 'school', 'lab'])) {
+      return Place.campus;
+    }
+    if (any(['café', 'cafe', 'coffee'])) return Place.cafe;
+    return switch (category) {
+      PropCategory.fitness => Place.gym,
+      PropCategory.tech => Place.home,
+      PropCategory.study => Place.library,
+      PropCategory.business => Place.office,
+      PropCategory.creative => Place.studio,
+      PropCategory.habits => Place.home,
+    };
+  }
 
   static ActivityTemplate? byId(String id) {
     for (final t in [...timed, ...habits]) {

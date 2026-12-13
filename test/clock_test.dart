@@ -107,7 +107,7 @@ void main() {
       expect(Clock.elapsed(const Duration(minutes: 42)), '0:42');
       expect(Clock.elapsed(const Duration(minutes: 65)), '1:05');
       expect(Clock.away(gym()), 'At the gym');
-      expect(Clock.headingOut(gym()), 'Off to the gym. Let’s go.');
+      expect(Clock.headingOut(gym()), 'Off to the gym.');
       expect(Clock.button(gym()), 'Clock in · Gym');
     });
   });

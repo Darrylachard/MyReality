@@ -418,7 +418,38 @@ DebugFixture? _journeyFixture(String name) {
 /// A gym user in week 7 of a 3-month goal, Thursday evening, nothing
 /// recorded today: ready to clock in, clocked in 42 minutes ago, still
 /// clocked in late that night, or still clocked in the next morning.
+///
+/// Task 13: `clock_<state>_<place>_<commute>` (both optional, e.g.
+/// `clock_ready_library_bus`, `clock_away_home`) renames the activity to
+/// fit the place and sets how the user gets there.
 DebugFixture? _clockFixture(String name) {
+  final parts = name.split('_');
+  if (parts.length > 2) {
+    final place = Place.byName(parts[2]);
+    final commute = parts.length > 3 ? parts[3] : null;
+    final f = _clockFixture('${parts[0]}_${parts[1]}');
+    if (f == null || place == null) return null;
+    final s = f.story;
+    final i = s.activities.indexWhere((a) => a.id == 'gym');
+    final (label, category) = switch (place) {
+      Place.gym => ('Gym', PropCategory.fitness),
+      Place.park => ('Running', PropCategory.fitness),
+      Place.office => ('Work on my business', PropCategory.business),
+      Place.jobSite => ('Work shift', PropCategory.business),
+      Place.campus => ('Class', PropCategory.study),
+      Place.library => ('Study', PropCategory.study),
+      Place.cafe => ('Coding', PropCategory.tech),
+      Place.studio => ('Music', PropCategory.creative),
+      Place.home => ('Coding', PropCategory.tech),
+    };
+    s.activities[i] = s.activities[i].copyWith(
+      name: label,
+      category: category,
+      place: place,
+    );
+    if (commute != null) s.commuteName = Commute.byName(commute).name;
+    return f;
+  }
   final base = _journeyFixture('journey_3_45')!;
   final s = base.story, evening = base.now; // Thu 6:30 pm
   DateTime at(int h, int m, [int day = 0]) =>

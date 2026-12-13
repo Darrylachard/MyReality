@@ -332,6 +332,11 @@ class StoryState {
   /// Raises the user has seen celebrated (the rest show on next open).
   int raisesSeen = 0;
 
+  /// Life state (task 13): how the user usually gets there. Null until
+  /// chosen (walking is assumed).
+  String? commuteName;
+  Commute get commute => Commute.byName(commuteName);
+
   /// Story-only: the daily plan. Saves from before activities existed load
   /// as one timed activity, "Coding", with the old target, Mon–Fri.
   List<Activity> activities = [Activity.legacyCoding(120)];
@@ -1089,6 +1094,17 @@ class StoryState {
   }
 
   /// The activity of the open session (null if none or it was removed).
+  /// Changes where an activity happens (any time; it never changes pay or
+  /// progress). Refused while clocked in to it.
+  void setPlace(String activityId, Place place) {
+    final i = activities.indexWhere((a) => a.id == activityId);
+    if (i < 0 || !activities[i].timed) throw StateError('Activity not found');
+    if (clock?.activity == activityId) {
+      throw StateError('You’re clocked in. Clock out first.');
+    }
+    activities[i] = activities[i].copyWith(place: place);
+  }
+
   Activity? get clockActivity {
     final c = clock;
     if (c == null) return null;
@@ -1821,6 +1837,7 @@ class StoryState {
     // Added Dec 12 2026 (task 13, consistency raises); optional on load.
     'raises': raises.map((r) => r.toMap()).toList(),
     'raisesSeen': raisesSeen,
+    'commute': commuteName,
   };
   factory StoryState.fromMap(Map m) {
     if (m['version'] != 1) throw StateError('Unsupported saved Story version');
@@ -1896,6 +1913,9 @@ class StoryState {
               for (final a in m['activities'] as List)
                 Activity.fromMap(a as Map),
             ];
+    s.commuteName = Commute.values.any((c) => c.name == m['commute'])
+        ? m['commute'] as String
+        : null;
     if (m.containsKey('raises')) {
       s.raises = [for (final r in m['raises'] as List) Raise.fromMap(r as Map)];
       s.raisesSeen = (m['raisesSeen'] as int?) ?? s.raises.length;

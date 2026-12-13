@@ -72,35 +72,34 @@ abstract final class Clock {
     return '${m ~/ 60}:${(m % 60).toString().padLeft(2, '0')}';
   }
 
-  /// Where the character goes for [a] (made-up, brand-free places).
-  static String? place(Activity a) {
-    if (a.id == 'gym') return 'the gym';
-    return switch (a.category) {
-      PropCategory.fitness => 'the gym',
-      PropCategory.study => 'the library',
-      PropCategory.tech || PropCategory.business => 'the co-working space',
-      PropCategory.creative => 'the studio',
-      PropCategory.habits => null,
-    };
-  }
+  /// Where the character goes for [a] ("the library"), or null when the
+  /// activity happens at home.
+  static String? place(Activity a) => a.place.out ? a.place.the : null;
 
-  /// "At the gym" (or "Out · Volunteering" when there's no place).
-  static String away(Activity a) {
-    final p = place(a);
-    return p == null ? 'Out · ${a.name}' : 'At $p';
-  }
+  /// "At the gym", "On campus", "At work", "Working at home".
+  static String away(Activity a) => switch (a.place) {
+    Place.home => 'Working at home',
+    Place.campus => 'On campus',
+    final p => 'At ${p.the}',
+  };
 
-  /// The heading-out caption.
-  static String headingOut(Activity a) {
-    final p = place(a);
-    return p == null
-        ? 'Off to ${a.name.toLowerCase()}. Let’s go.'
-        : 'Off to $p. Let’s go.';
-  }
+  /// The heading-out caption ("Off to the library."); at home there's no
+  /// trip ("At your desk. Let's work.").
+  static String headingOut(Activity a) => switch (a.place) {
+    Place.home => 'At home. Let’s work.',
+    final p => 'Off to ${p.the}.',
+  };
 
-  /// The coming-home caption.
-  static String back(int minutes) =>
-      'Back home. $minutes minute${minutes == 1 ? '' : 's'} done.';
+  /// The arrival caption at the place.
+  static String arrived(Activity a) =>
+      a.place == Place.park ? 'Made it. Let’s move.' : 'Made it. Let’s work.';
+
+  /// The coming-home caption ("Back home. 52 minutes done."); a session at
+  /// home just ends ("Done. 52 minutes.").
+  static String back(int minutes, {Place place = Place.gym}) {
+    final m = '$minutes minute${minutes == 1 ? '' : 's'}';
+    return place.out ? 'Back home. $m done.' : 'Done. $m at home.';
+  }
 
   /// "Clock in · Gym".
   static String button(Activity a) => 'Clock in · ${a.name}';

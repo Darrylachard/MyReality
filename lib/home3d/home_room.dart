@@ -7,6 +7,7 @@ import '../Avatar/avatar_3d_view.dart';
 import '../Avatar/avatar_model.dart';
 import '../Avatar/avatar_widget.dart';
 import '../prototype/life_scene.dart';
+import '../prototype/places.dart';
 import 'commute.dart';
 import 'home_scene.dart';
 import 'home_stage.dart';
@@ -40,7 +41,16 @@ class HomeRoom extends StatefulWidget {
     this.onComingHomeShown,
     this.bag = 'items/gym_bag',
     this.commute = CommuteClip.walk,
+    this.place = Place.gym,
+    this.workingAtHome = false,
   });
+
+  /// Where the clock-in moment goes (task 13). At home there's no trip.
+  final Place place;
+
+  /// Clocked in to an activity done at home: the character stays and works
+  /// in the room ("Working at home · 0:42").
+  final bool workingAtHome;
 
   /// Clocked in: "At the gym · 0:42". The room shows the character away.
   final String? awayLabel;
@@ -152,7 +162,11 @@ class _HomeRoomState extends State<HomeRoom>
           ..addListener(_stageChanged);
       });
       _stage!
-        ..away = widget.awayLabel != null && widget.headingOut == null
+        ..away =
+            widget.awayLabel != null &&
+            widget.headingOut == null &&
+            !widget.workingAtHome
+        ..working = widget.workingAtHome
         ..preloadBag(widget.bag);
       _maybeDeliver();
       _maybeMoveIn();
@@ -191,7 +205,8 @@ class _HomeRoomState extends State<HomeRoom>
     if (widget.headingOut != null && old.headingOut == null) _maybeHeadOut();
     if (widget.comingHome != null && old.comingHome == null) _maybeComeHome();
     if (_moment == null) {
-      _stage?.away = widget.awayLabel != null;
+      _stage?.away = widget.awayLabel != null && !widget.workingAtHome;
+      _stage?.working = widget.workingAtHome;
     }
   }
 

@@ -37,6 +37,7 @@ import 'clock_views.dart';
 import 'goal_views.dart';
 import 'journey.dart';
 import 'raise_views.dart';
+import 'place_views.dart';
 import '../home3d/home_scene.dart' show HomeScene, HomeDressing, PropRequest;
 
 String dollars(int cents) =>
@@ -83,6 +84,9 @@ class _PrototypePageState extends State<PrototypePage>
   String? pendingHeadingOut;
   String? pendingComingHome;
   String clockBag = 'items/gym_bag';
+
+  /// Where the clock-in / clock-out moment goes (or At home: no trip).
+  Place clockPlace = Place.gym;
   Future<void> Function()? _afterComingHome;
   bool _forgotAsked = false;
 
@@ -930,6 +934,9 @@ class _PrototypePageState extends State<PrototypePage>
     },
     bag: clockBag,
     commute: commuteFor(data),
+    place: data.clockActivity?.place ?? clockPlace,
+    workingAtHome:
+        data.clock != null && data.clockActivity?.place == Place.home,
     playDelivery: pendingDelivery,
     onDeliveryShown: () {
       if (mounted && pendingDelivery) setState(() => pendingDelivery = false);
@@ -1197,6 +1204,13 @@ class _PrototypePageState extends State<PrototypePage>
       ),
     ]),
     SubscriptionsPanel(data: data, busy: busy, onCancel: _cancelSubscription),
+    if (data.started)
+      GettingTherePanel(
+        data: data,
+        busy: busy,
+        onCommute: (c) => _change((s) => s.commuteName = c.name),
+        onPlace: (a, p) => _change((s) => s.setPlace(a.id, p)),
+      ),
     if (data.journeyStart != null)
       GoalPanel(data: data, now: now, busy: busy, onEdit: _editGoal),
     PastStoriesPanel(data: data, onOpen: _openPast),
@@ -1312,6 +1326,7 @@ class _PrototypePageState extends State<PrototypePage>
         templateId: templateId,
         dream: data.dream,
         dreamReward: data.dreamReward,
+        commute: data.commute,
         // The next Story starts from the last one's answers.
         initial: next
             ? {
@@ -1327,7 +1342,8 @@ class _PrototypePageState extends State<PrototypePage>
     await _change((s) {
       s
         ..dream = result['dream'] ?? s.dream
-        ..dreamReward = result['dreamReward'] ?? s.dreamReward;
+        ..dreamReward = result['dreamReward'] ?? s.dreamReward
+        ..commuteName = result['commute'] ?? s.commuteName;
       next
           ? s.startNext(
               now,
@@ -1411,7 +1427,9 @@ class _PrototypePageState extends State<PrototypePage>
     setState(() {
       clockBag = bagFor(a);
       // Played only where it can be seen.
-      if (_roomShown) pendingHeadingOut = Clock.headingOut(a);
+      // At home there's no trip: the character stays and works.
+      if (_roomShown && a.place.out) pendingHeadingOut = Clock.headingOut(a);
+      clockPlace = a.place;
       _forgotAsked = false;
     });
   }
@@ -1453,10 +1471,11 @@ class _PrototypePageState extends State<PrototypePage>
     if (result.locked) return;
     final entry = data.entry(day);
     if (entry == null) {
-      if (_roomShown) {
+      if (_roomShown && activity?.place != Place.home) {
         setState(() {
           clockBag = bagFor(activity);
-          pendingComingHome = Clock.back(result.added);
+          clockPlace = activity?.place ?? Place.gym;
+          pendingComingHome = Clock.back(result.added, place: clockPlace);
         });
       }
       return;
@@ -1476,14 +1495,23 @@ class _PrototypePageState extends State<PrototypePage>
             : AvatarReaction.neutral,
       ),
     );
-    if (!_roomShown) {
-      // The room is scrolled away: straight to the recap.
+    if (!_roomShown || activity?.place == Place.home) {
+      // The room is scrolled away, or the work was at home (no trip):
+      // straight to the recap.
+      if (activity?.place == Place.home) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(Clock.back(result.added, place: Place.home)),
+          ),
+        );
+      }
       await recap();
       return;
     }
     setState(() {
       clockBag = bagFor(activity);
-      pendingComingHome = Clock.back(result.added);
+      clockPlace = activity?.place ?? Place.gym;
+      pendingComingHome = Clock.back(result.added, place: clockPlace);
       _afterComingHome = recap;
     });
   }
@@ -1778,7 +1806,11 @@ class StorySetupDialog extends StatefulWidget {
     this.templateId,
     this.dream = '',
     this.dreamReward = '',
+    this.commute = Commute.walk,
   });
+
+  /// How the user usually gets there (life state).
+  final Commute commute;
 
   /// The dream so far (carries over between Stories).
   final String dream, dreamReward;
@@ -1822,6 +1854,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
         defaultPlan(widget.templateId),
   );
   String? planError;
+  late Commute commute = widget.commute;
   bool nextMonday = false;
   int goalMonths = Journey.defaultMonths;
   late String startHome = widget.startHome ?? Homes.firstApartment;
@@ -1897,6 +1930,13 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
+          if (plan.any((a) => a.timed && a.place.out)) ...[
+            const SizedBox(height: 12),
+            CommutePicker(
+              value: commute,
+              onChanged: (v) => setState(() => commute = v),
+            ),
+          ],
           const SizedBox(height: 8),
           if (widget.askGoal) ...[
             GoalLengthPicker(
@@ -1950,6 +1990,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
               'dream': dream.text.trim(),
               'dreamReward': reward.text.trim(),
               if (widget.askGoal) 'goalMonths': goalMonths,
+              'commute': commute.name,
             });
           }
         },

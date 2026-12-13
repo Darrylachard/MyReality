@@ -6,6 +6,7 @@ import 'activities.dart';
 import 'daily_progress.dart';
 import 'homes.dart';
 import 'housing_view.dart';
+import 'place_views.dart';
 
 const _dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const _dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -29,7 +30,7 @@ String daysLabel(Set<int> days) {
 }
 
 String activitySummary(Activity a) => a.timed
-    ? '${a.minutes} min · ${daysLabel(a.days)}'
+    ? '${a.minutes} min · ${daysLabel(a.days)} · ${a.place.label}'
     : 'Habit · ${daysLabel(a.days)}';
 
 IconData activityIcon(Activity a) => categoryIcon(a.category);
@@ -265,7 +266,22 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
           ? PropCategory.habits
           : PropCategory.study);
   bool categoryTouched = false;
+  late Place place =
+      widget.existing?.place ??
+      ActivityTemplates.placeFor('', '', category, widget.kind);
+  late bool placeTouched = widget.existing != null;
   String? error;
+
+  /// The default place for what's typed so far, unless the user chose one.
+  void _guessPlace() {
+    if (placeTouched || !timed) return;
+    place = ActivityTemplates.placeFor(
+      templateId ?? '',
+      name.text,
+      category,
+      widget.kind,
+    );
+  }
 
   bool get timed => widget.kind == ActivityKind.timed;
   List<ActivityTemplate> get templates =>
@@ -284,6 +300,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
     if (timed) minutes.text = '${t.minutes}';
     category = t.category;
     error = null;
+    _guessPlace();
   });
 
   String _customId(String n) {
@@ -325,6 +342,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
         minutes: timed ? m : 0,
         days: days,
         category: category,
+        place: timed ? place : null,
       ),
     );
   }
@@ -378,6 +396,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
             if (!categoryTouched && templateId == null) {
               category = ActivityTemplates.guessCategory(v, widget.kind);
             }
+            _guessPlace();
           }),
         ),
         if (timed)
@@ -410,6 +429,16 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
               style: TextStyle(color: RealityTheme.muted, fontSize: 12),
             ),
           ),
+        if (timed) ...[
+          const SizedBox(height: 12),
+          WherePicker(
+            value: place,
+            onChanged: (p) => setState(() {
+              place = p;
+              placeTouched = true;
+            }),
+          ),
+        ],
         const SizedBox(height: 12),
         DropdownButtonFormField<PropCategory>(
           key: const ValueKey('activityCategory'),
@@ -423,6 +452,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
           onChanged: (v) => setState(() {
             category = v!;
             categoryTouched = true;
+            _guessPlace();
           }),
         ),
         if (error != null) ...[
