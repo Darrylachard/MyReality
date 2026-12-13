@@ -1088,4 +1088,113 @@ void main() {
     }
     expect(failures, isEmpty, reason: failures.join('\n'));
   });
+
+  testWidgets('goal length and journey screens lay out (session 12)', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final failures = <String>[];
+    final box = Hive.box<dynamic>('account');
+    final fixtures = {
+      for (final n in ['old_save', 'journey_1_27', 'journey_12_180'])
+        n: debugFixture(n)!,
+    };
+    for (final c in _cases) {
+      void check(String where) {
+        final error = tester.takeException();
+        if (error != null) {
+          failures.add('$where — $c: ${error.toString().split('\n').first}');
+        }
+      }
+
+      Future<void> scrollDialog(String where) async {
+        final list = find.descendant(
+          of: find.byType(AlertDialog).last,
+          matching: find.byType(Scrollable),
+        );
+        if (list.evaluate().isEmpty) return;
+        for (var i = 0; i < 6; i++) {
+          await tester.drag(
+            list.first,
+            const Offset(0, -300),
+            warnIfMissed: false,
+          );
+          await tester.pumpAndSettle();
+          check('$where (scrolled)');
+        }
+      }
+
+      Future<void> tapKey(String key) async {
+        final f = find.byKey(ValueKey(key));
+        await tester.fling(
+          find.byType(Scrollable).first,
+          const Offset(0, 3000),
+          5000,
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          f,
+          200,
+          scrollable: find.byType(Scrollable).first,
+          maxScrolls: 200,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> open(String name, String label) async {
+        final f = fixtures[name]!;
+        await box.clear();
+        await box.put(StoryRepository.key, f.story.toMap());
+        failures.addAll(
+          await pumpCase(tester, c, PrototypePage(now: () => f.now), label),
+        );
+        await scrollThrough(tester, check, label);
+      }
+
+      // An old save: "How long is your goal?" once on Home.
+      await open('old_save', 'Goal question');
+      await tester.pumpWidget(const SizedBox());
+
+      // The house reached on a 1-month goal: celebration + What's next?
+      await open('journey_1_27', 'Journey end');
+      await tapKey('newGoal');
+      check('New goal dialog');
+      await scrollDialog('New goal dialog');
+      Navigator.of(tester.element(find.byType(AlertDialog).last)).pop();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+
+      // Mid-journey: Account goal panel, Edit, and the confirm.
+      await open('journey_12_180', 'Journey middle');
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Account'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      check('Account goal panel');
+      await tapKey('editGoal');
+      check('Edit goal dialog');
+      final less = find.byKey(const ValueKey('goalLess'));
+      await tester.ensureVisible(less);
+      await tester.pumpAndSettle();
+      await tester.tap(less);
+      await tester.pumpAndSettle();
+      await scrollDialog('Edit goal dialog');
+      final save = find.byKey(const ValueKey('goalDialogSave'));
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      check('Goal change confirm');
+      expect(find.byKey(const ValueKey('goalConfirm')), findsOneWidget);
+      await scrollDialog('Goal change confirm');
+      await tester.pumpWidget(const SizedBox());
+    }
+    expect(failures, isEmpty, reason: failures.join('\n'));
+  });
 }

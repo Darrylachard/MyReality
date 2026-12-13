@@ -796,8 +796,10 @@ class StoryState {
     final today = dateOnly(now);
     final first = nextMonday ? addDays(today, 8 - today.weekday) : today;
     start = dateKey(first);
-    if (goalMonths != null && this.goalMonths == null) {
-      this.goalMonths = goalMonths;
+    // A new user picks the length at setup (3 months if not given). An
+    // existing user who hasn't answered yet keeps null until they do.
+    if (this.goalMonths == null && (goalMonths != null || history.isEmpty)) {
+      this.goalMonths = goalMonths ?? Journey.defaultMonths;
     }
     // The journey starts with the first Story (an existing user's too).
     journeyStartKey ??= history.isEmpty ? start : history.first.start;
@@ -1298,6 +1300,7 @@ class StoryState {
     int minutes = 120,
     required bool nextMonday,
     List<Activity>? activities,
+    int? goalMonths,
   }) {
     if (!started || !ended(now)) {
       throw StateError('Finish this Story before starting the next one');
@@ -1330,6 +1333,7 @@ class StoryState {
       minutes: minutes,
       nextMonday: nextMonday,
       activities: activities,
+      goalMonths: goalMonths,
     );
   }
 

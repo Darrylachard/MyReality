@@ -49,6 +49,10 @@ DebugFixture? debugFixture(String name) {
   // props_<category>_<hours>_<home>: room props for that much effort.
   final props = _propsFixture(name);
   if (props != null) return props;
+  // journey_<months>_<day>: a "most targets met" user that many days into
+  // a goal of that many months, moving up whenever they can.
+  final journey = _journeyFixture(name);
+  if (journey != null) return journey;
   final start = DateTime(2026, 11, 30); // a Monday
   final payday = DateTime(2026, 12, 7, 18, 30);
   StoryState paidWeek() {
@@ -91,6 +95,10 @@ DebugFixture? debugFixture(String name) {
       return DebugFixture(s, next);
     case 'start': // brand-new user: the start-home choice
       return DebugFixture(StoryState(), payday);
+    case 'old_save': // a Story from before goal lengths: asked once
+      final s = paidWeek()..goalMonths = null;
+      s.journeyStartKey = null;
+      return DebugFixture(s, payday);
     case 'plan': // gym + study + 3 habits, Thursday, today half done
       return DebugFixture(_planStory(), DateTime(2026, 12, 3, 18, 30));
     case 'notify': // reminders on, rent on hold, payday Monday (previews)
@@ -328,4 +336,56 @@ DebugFixture? _propsFixture(String name) {
   s.home = home;
   if (!s.homesLived.contains(home)) s.homesLived.add(home);
   return DebugFixture(s, now);
+}
+
+/// A "most targets met" user (4 plan days a week at target, one at half),
+/// played day by day from Monday: settle, record, save what's left, move up
+/// whenever every requirement is met, next Story as soon as one ends.
+DebugFixture? _journeyFixture(String name) {
+  final parts = name.split('_');
+  if (parts.length != 3 || parts.first != 'journey') return null;
+  final months = int.tryParse(parts[1]);
+  final day = int.tryParse(parts[2]);
+  if (months == null || day == null || months < 1 || months > 12) return null;
+  final start = addDays(DateTime(2026, 12, 14), -day); // ends near "today"
+  final first = addDays(start, 1 - start.weekday); // that week's Monday
+  final s = StoryState()
+    ..begin(
+      first,
+      name: 'Get stronger',
+      outcome: 'Train every planned day',
+      reason: 'Feel strong',
+      nextMonday: false,
+      startHome: Homes.momsPlace,
+      activities: [_t('gym')],
+      goalMonths: months,
+    );
+  s.avatar = AvatarModel(hairStyle: 'curly', skinTone: 'brown').toMap();
+  s.dream = 'Run a half marathon';
+  final last = addDays(first, day);
+  for (var i = 0; i <= day; i++) {
+    final d = addDays(first, i);
+    s.settle(d);
+    if (s.ended(d)) {
+      s.startNext(
+        d,
+        name: 'Get stronger',
+        outcome: 'Train every planned day',
+        reason: 'Feel strong',
+        nextMonday: false,
+        activities: [_t('gym')],
+      );
+    }
+    if (s.scheduled(d) && i < day) {
+      s.record(d, i % 7 == 4 ? 30 : 60, 'Session', '');
+    }
+    if (s.rentOwed > 0 && s.available > 0) s.payRent(d);
+    if (s.available > 2000) {
+      s.transfer(d, s.available - 2000, toSavings: true);
+    }
+    final next = Homes.nextAfter(s.home!);
+    if (next != null && s.canMove(d, next.id)) s.moveTo(d, next.id);
+  }
+  s.markAllRead();
+  return DebugFixture(s, DateTime(last.year, last.month, last.day, 18, 30));
 }

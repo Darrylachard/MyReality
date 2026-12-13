@@ -83,9 +83,13 @@ class DreamCard extends StatefulWidget {
     required this.reward,
     required this.pace,
     required this.onEdit,
+    this.journey,
   });
 
   final String dream, reward;
+
+  /// "Week 5 of 13 · 3-month goal" (null before the journey starts).
+  final String? journey;
   final PaceMessage? pace;
   final VoidCallback? onEdit;
 
@@ -147,6 +151,12 @@ class _DreamCardState extends State<DreamCard> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              if (widget.journey != null)
+                Text(
+                  widget.journey!,
+                  key: const ValueKey('journeyLine'),
+                  style: const TextStyle(color: RealityTheme.muted),
+                ),
               const SizedBox(height: 6),
               Text(
                 pace.text,

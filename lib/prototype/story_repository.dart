@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:hive/hive.dart';
+
 import 'story_state.dart';
 
 class StoryRepository {

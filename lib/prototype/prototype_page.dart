@@ -32,6 +32,8 @@ import 'dream_views.dart';
 import 'pace.dart';
 import 'room_props.dart';
 import 'room_props_views.dart';
+import 'goal_views.dart';
+import 'journey.dart';
 import '../home3d/home_scene.dart' show HomeScene, HomeDressing, PropRequest;
 
 String dollars(int cents) =>
@@ -350,6 +352,19 @@ class _PrototypePageState extends State<PrototypePage>
     final ended = data.ended(now);
     return page([
       _welcome(),
+      if (data.needsGoalQuestion)
+        GoalQuestionCard(
+          busy: busy,
+          onAnswer: (m) => _change((s) => s.setGoal(now, m)),
+        ),
+      if (data.showJourneyEnd(now))
+        JourneyEndCard(
+          data: data,
+          now: now,
+          busy: busy,
+          onNewGoal: _newGoal,
+          onKeepGoing: () => _change((s) => s.journeyAck = true),
+        ),
       if (data.started) _weekStrip(),
       if (data.started) _scene(),
       if (!data.started && data.home == null && data.history.isEmpty)
@@ -365,9 +380,10 @@ class _PrototypePageState extends State<PrototypePage>
         )
       else if (!data.started)
         panel('New Story', [
-          const Text(
-            'Three weeks of real effort. Your home and money carry over.',
-            style: TextStyle(color: RealityTheme.muted),
+          Text(
+            '${Journey.storyDaysFor(data.goal) == 28 ? 'Four' : 'Three'} weeks '
+            'of real effort. Your home and money carry over.',
+            style: const TextStyle(color: RealityTheme.muted),
           ),
           const SizedBox(height: 16),
           FilledButton(
@@ -393,6 +409,7 @@ class _PrototypePageState extends State<PrototypePage>
         DreamCard(
           dream: data.dream,
           reward: data.dreamReward,
+          journey: data.journeyStart == null ? null : journeyLine(data, now),
           pace: Pace.of(data, now),
           onEdit: busy ? null : _editDream,
         ),
@@ -1115,6 +1132,8 @@ class _PrototypePageState extends State<PrototypePage>
       ),
     ]),
     SubscriptionsPanel(data: data, busy: busy, onCancel: _cancelSubscription),
+    if (data.journeyStart != null)
+      GoalPanel(data: data, now: now, busy: busy, onEdit: _editGoal),
     PastStoriesPanel(data: data, onOpen: _openPast),
     SpendingPanel(data: data),
     ReminderSettingsPanel(
@@ -1181,11 +1200,47 @@ class _PrototypePageState extends State<PrototypePage>
     );
   }
 
+  /// Edit the goal length (with a confirm), or a new goal once it's done.
+  Future<void> _editGoal() async {
+    if (data.journeyComplete(now)) return _newGoal();
+    final result = await showDialog<(int, String?, String?)>(
+      context: context,
+      builder: (_) =>
+          GoalDialog(months: data.goal, min: minGoalMonths(data, now)),
+    );
+    if (result == null || result.$1 == data.goal || !mounted) return;
+    if (!await confirmGoalChange(context, data, result.$1) || !mounted) return;
+    await _change((s) => s.setGoal(now, result.$1));
+  }
+
+  /// "What's next?": a new goal from today, with a new dream.
+  Future<void> _newGoal() async {
+    final result = await showDialog<(int, String?, String?)>(
+      context: context,
+      builder: (_) => GoalDialog(
+        months: data.goal,
+        newGoal: true,
+        atTop: Homes.nextAfter(data.home ?? Homes.firstApartment) == null,
+        dream: data.dream,
+        reward: data.dreamReward,
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _change((s) {
+      s.newJourney(now, result.$1);
+      s
+        ..dream = result.$2 ?? s.dream
+        ..dreamReward = result.$3 ?? s.dreamReward;
+    });
+  }
+
   Future<void> _begin({String? startHome, String? templateId}) async {
     final next = data.started && data.ended(now);
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (_) => StorySetupDialog(
+        askGoal: data.goalMonths == null,
+        storyDays: Journey.storyDaysFor(data.goal),
         askStart: data.home == null && startHome == null,
         startHome: startHome,
         templateId: templateId,
@@ -1215,6 +1270,7 @@ class _PrototypePageState extends State<PrototypePage>
               reason: result['why'],
               nextMonday: result['nextMonday'],
               activities: result['activities'],
+              goalMonths: result['goalMonths'],
             )
           : s.begin(
               now,
@@ -1224,6 +1280,7 @@ class _PrototypePageState extends State<PrototypePage>
               nextMonday: result['nextMonday'],
               startHome: result['startHome'],
               activities: result['activities'],
+              goalMonths: result['goalMonths'],
             );
     });
   }
@@ -1468,11 +1525,11 @@ class _PrototypePageState extends State<PrototypePage>
   void _about() => showDialog<void>(
     context: context,
     builder: (c) => AlertDialog(
-      title: const Text('Three-week prototype'),
+      title: const Text('How it works'),
       content: const SingleChildScrollView(
         child: Text(
-          'Three-week Stories built from your own plan: timed activities and daily habits. Record real effort; saving again can’t multiply earnings.\n\n'
-          'Calendar-week paychecks use fixed 2026 Ontario simulation rules. The final partial week settles when the 21-day Story ends.\n\n'
+          'Pick a goal of 1 to 12 months. Steady effort reaches the house by the end of it. Stories are three-week chapters (one four-week Story for a 1-month goal), built from your own plan: timed activities and daily habits. Record real effort; saving again can’t multiply earnings.\n\n'
+          'Calendar-week paychecks use fixed 2026 Ontario simulation rules. The final partial week settles when each Story ends.\n\n'
           'One bundled essentials bill, rent, one raise, food and treats, weekly subscriptions and home items. Your home, money and things carry over between Stories.\n\n'
           'Everything is saved on this device only.',
         ),
@@ -1501,6 +1558,8 @@ String _daySummary(StoryState s, WorkEntry e) {
 class StorySetupDialog extends StatefulWidget {
   const StorySetupDialog({
     super.key,
+    this.askGoal = false,
+    this.storyDays = 21,
     this.askStart = false,
     this.initial,
     this.startHome,
@@ -1514,6 +1573,12 @@ class StorySetupDialog extends StatefulWidget {
 
   /// First Story only: ask where the story starts.
   final bool askStart;
+
+  /// No goal length yet: ask how long the goal is (next to the dream).
+  final bool askGoal;
+
+  /// The Story's length when the goal isn't asked here.
+  final int storyDays;
 
   /// Prefill (title, outcome, why, activities) for the next Story.
   final Map<String, dynamic>? initial;
@@ -1543,7 +1608,12 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
   );
   String? planError;
   bool nextMonday = false;
+  int goalMonths = Journey.defaultMonths;
   late String startHome = widget.startHome ?? Homes.firstApartment;
+
+  int get _storyDays =>
+      widget.askGoal ? Journey.storyDaysFor(goalMonths) : widget.storyDays;
+  String get _weeks => _storyDays == 28 ? 'four' : 'three';
   @override
   void dispose() {
     title.dispose();
@@ -1562,7 +1632,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
               : plan.where((a) => a.timed))
         ...a.days,
     };
-    return '3 weeks · Plan days: ${days.isEmpty ? '–' : daysLabel(days)}\n'
+    return '${_storyDays ~/ 7} weeks · Plan days: ${days.isEmpty ? '–' : daysLabel(days)}\n'
         'Reward: \$400 saved + deliverable + 80% progress';
   }
 
@@ -1572,8 +1642,8 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
     scrollable: true,
     title: Text(
       widget.initial != null
-          ? 'Your next three weeks'
-          : 'Your three-week agreement',
+          ? 'Your next $_weeks weeks'
+          : 'Your $_weeks-week agreement',
     ),
     content: Form(
       key: form,
@@ -1619,6 +1689,13 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
               ),
             ),
           const SizedBox(height: 8),
+          if (widget.askGoal) ...[
+            GoalLengthPicker(
+              months: goalMonths,
+              onChanged: (v) => setState(() => goalMonths = v),
+            ),
+            const SizedBox(height: 12),
+          ],
           DreamFields(dream: dream, reward: reward),
           TextFormField(
             controller: why,
@@ -1663,6 +1740,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
               'startHome': startHome,
               'dream': dream.text.trim(),
               'dreamReward': reward.text.trim(),
+              if (widget.askGoal) 'goalMonths': goalMonths,
             });
           }
         },
