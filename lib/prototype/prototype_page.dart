@@ -937,6 +937,10 @@ class _PrototypePageState extends State<PrototypePage>
     place: data.clockActivity?.place ?? clockPlace,
     workingAtHome:
         data.clock != null && data.clockActivity?.place == Place.home,
+    arrival: switch (data.clockActivity) {
+      final a? => Clock.arrived(a),
+      null => null,
+    },
     playDelivery: pendingDelivery,
     onDeliveryShown: () {
       if (mounted && pendingDelivery) setState(() => pendingDelivery = false);

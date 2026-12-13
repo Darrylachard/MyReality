@@ -1,0 +1,37 @@
+{
+ "id": "campus",
+ "sign": "WESTBROOK COLLEGE",
+ "backdrop": "assets/home3d/places/campus/place.jpg",
+ "environment": "assets/home3d/places/campus/environment.png",
+ "camera": {
+  "position": [
+   -3.0,
+   1.6,
+   9.6
+  ],
+  "target": [
+   0.4,
+   2.3,
+   -0.0
+  ],
+  "fovY": 50.0
+ },
+ "kind": "door",
+ "path": [
+  [
+   -6.0,
+   0.12,
+   1.7
+  ],
+  [
+   -0.4,
+   0.12,
+   1.4
+  ],
+  [
+   0.0,
+   0.48,
+   -0.7
+  ]
+ ]
+}

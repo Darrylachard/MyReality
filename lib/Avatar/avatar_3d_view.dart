@@ -9,6 +9,9 @@ import 'package:vector_math/vector_math.dart' as vm;
 import 'avatar_3d_look.dart';
 import 'avatar_model.dart';
 import 'avatar_widget.dart';
+import 'motions.dart';
+
+export 'motions.dart' show CharacterMotion;
 
 /// How much of the character the camera shows.
 enum Avatar3dFraming {
@@ -30,6 +33,13 @@ abstract class Avatar3dStage extends ChangeNotifier {
 
   /// Each frame: place, turn or hide the [character] (null while loading).
   void tick(double dt, Node? character, {required bool reducedMotion});
+
+  /// What the body is doing (walk, sit at the desk, ride); the view blends
+  /// to it. Read after [tick] each frame.
+  CharacterMotion get motion => CharacterMotion.idle;
+
+  /// Playback speed of [motion] (walk speed over the stride).
+  double get motionRate => 1;
 }
 
 /// The user's character in 3D (flutter_scene), styled from [avatar].
@@ -117,6 +127,11 @@ class _Character {
   final Map<String, Node> parts;
   final List<AnimationClip> clips;
   final Node? body;
+
+  /// Walk, sit and ride loops on every part, blended against the idle.
+  final motionClips = <CharacterMotion, List<AnimationClip>>{};
+  final motionWeights = <CharacterMotion, double>{};
+  Motions? motions;
 
   /// Hairs, outfits and glasses load on first use: loading every option up
   /// front would triple the load time.
@@ -359,11 +374,74 @@ class _Avatar3dViewState extends State<Avatar3dView> {
 
     visit(parts['body']!);
     final c = _Character(key, root, parts, clips, body);
+    try {
+      c.motions = await Motions.load();
+      for (final p in parts.values) {
+        _addMotions(c, p);
+      }
+    } catch (e) {
+      // No walk or sit: the character glides and stands, as before.
+      debugPrint('Avatar3dView: motions unavailable. $e');
+    }
     for (final n in parts['body']!.meshNodes) {
       final i = n.morphTargetNames.indexOf(Avatar3dLook.jawMorph);
       if (i >= 0) c.morphed.add((n, i));
     }
     return c;
+  }
+
+  /// Adds the motion loops to one part, in step with the parts already shown.
+  void _addMotions(_Character c, Node part) {
+    final motions = c.motions;
+    if (motions == null) return;
+    for (final e in motions.clips.entries) {
+      if (e.key == CharacterMotion.idle) continue;
+      final clip = part.createAnimationClip(
+        Motions.build(e.key.name, e.value, part),
+      )..loop = true;
+      final list = c.motionClips.putIfAbsent(e.key, () => []);
+      final lead = list.isEmpty ? null : list.first;
+      clip
+        ..weight = lead?.weight ?? 0
+        ..playbackTimeScale = lead?.playbackTimeScale ?? 1
+        ..seek(lead?.playbackTime ?? 0);
+      if (lead?.playing ?? true) clip.play();
+      list.add(clip);
+    }
+  }
+
+  /// Blends the character toward the stage's motion (about 0.2 s).
+  void _blendMotion(_Character c, Avatar3dStage stage, double dt) {
+    if (c.motionClips.isEmpty) return;
+    final want = stage.motion;
+    final k = math.min(1.0, dt * 9);
+    var others = 0.0;
+    for (final e in c.motionClips.entries) {
+      final target = e.key == want ? 1.0 : 0.0;
+      final was = c.motionWeights[e.key] ?? 0;
+      var w = was + (target - was) * k;
+      if ((w - target).abs() < 0.01) w = target;
+      c.motionWeights[e.key] = w;
+      others += w;
+      final rate = e.key == want ? stage.motionRate : 1.0;
+      for (final clip in e.value) {
+        if (clip.weight != w) clip.weight = w;
+        if (clip.playbackTimeScale != rate) clip.playbackTimeScale = rate;
+        if (_reduced) {
+          if (clip.playing) {
+            clip
+              ..seek(0)
+              ..pause();
+          }
+        } else if (!clip.playing) {
+          clip.play();
+        }
+      }
+    }
+    final idle = (1 - others).clamp(0.0, 1.0);
+    for (final clip in c.clips) {
+      if (clip.weight != idle) clip.weight = idle;
+    }
   }
 
   /// Loads one optional part (`hair_<style>`, `top_<outfit>`, `glasses`)
@@ -395,8 +473,10 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       final lead = c.clips.isEmpty ? null : c.clips.first;
       clip.seek(lead?.playbackTime ?? 0);
       if (lead?.playing ?? false) clip.play();
+      clip.weight = lead?.weight ?? 1;
       c.clips.add(clip);
     }
+    _addMotions(c, node);
   }
 
   /// Loads (or reuses) the character, hair and skin for [_look], then shows them.
@@ -543,6 +623,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     final stage = widget.stage;
     if (stage != null) {
       stage.tick(dt, c?.root, reducedMotion: _reduced);
+      if (c != null) _blendMotion(c, stage, dt);
       return;
     }
     if (c == null) return;
@@ -565,25 +646,25 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   Camera get _camera =>
       widget.stage?.camera ??
       (_Lighting.debugFace && widget.framing == Avatar3dFraming.fullBody
-      ? PerspectiveCamera(
-          position: vm.Vector3(-0.25, _eyeY, -0.75),
-          target: vm.Vector3(0, _eyeY - 0.06, 0),
-          fovRadiansY: 22 * math.pi / 180,
-        )
-      : switch (widget.framing) {
-          // Level camera, head to feet with a small margin, so the figure fills
-          // the card's height whichever body is shown.
-          Avatar3dFraming.fullBody => PerspectiveCamera(
-            position: vm.Vector3(0, _fullBodyCenterY, -4.6),
-            target: vm.Vector3(0, _fullBodyCenterY, 0),
-            fovRadiansY: 2 * math.atan(_fullBodyHeight / 2 / 4.6),
-          ),
-          Avatar3dFraming.bust => PerspectiveCamera(
-            position: vm.Vector3(0, _eyeY + 0.02, -1.55),
-            target: vm.Vector3(0, _eyeY - 0.07, 0),
-            fovRadiansY: 24 * math.pi / 180,
-          ),
-        });
+          ? PerspectiveCamera(
+              position: vm.Vector3(-0.25, _eyeY, -0.75),
+              target: vm.Vector3(0, _eyeY - 0.06, 0),
+              fovRadiansY: 22 * math.pi / 180,
+            )
+          : switch (widget.framing) {
+              // Level camera, head to feet with a small margin, so the figure fills
+              // the card's height whichever body is shown.
+              Avatar3dFraming.fullBody => PerspectiveCamera(
+                position: vm.Vector3(0, _fullBodyCenterY, -4.6),
+                target: vm.Vector3(0, _fullBodyCenterY, 0),
+                fovRadiansY: 2 * math.atan(_fullBodyHeight / 2 / 4.6),
+              ),
+              Avatar3dFraming.bust => PerspectiveCamera(
+                position: vm.Vector3(0, _eyeY + 0.02, -1.55),
+                target: vm.Vector3(0, _eyeY - 0.07, 0),
+                fovRadiansY: 24 * math.pi / 180,
+              ),
+            });
 
   Widget _fallback2d() {
     final custom = widget.fallback;

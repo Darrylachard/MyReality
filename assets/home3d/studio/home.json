@@ -1,285 +1,345 @@
 {
-  "id": "studio",
-  "name": "Studio apartment",
-  "room": {
-    "backdrop": "assets/home3d/studio/room.jpg",
-    "environment": "assets/home3d/studio/room_env.png",
-    "camera": {
-      "position": [
-        3.2,
-        1.62,
-        0.85
-      ],
-      "target": [
-        3.25,
-        1.0,
-        -3.8
-      ],
-      "fovY": 64.0
-    }
-  },
-  "avatar": {
-    "position": [
-      2.8,
-      0.0,
-      -1.7
-    ],
-    "lookAt": [
-      3.2,
-      1.62,
-      0.85
-    ]
-  },
-  "tv": {
-    "center": [
-      4.55,
-      0.9,
-      -4.766
-    ],
-    "width": 0.97,
-    "height": 0.55,
-    "yaw": 0.0
-  },
-  "slots": {
-    "laptop": {
-      "position": [
-        2.95,
-        0.75,
-        -4.58
-      ],
-      "yaw": 0.0
-    },
-    "monitor": {
-      "position": [
-        3.0,
-        0.75,
-        -4.8
-      ],
-      "yaw": 0.0
-    },
-    "desk_lamp": {
-      "position": [
-        3.45,
-        0.75,
-        -4.76
-      ],
-      "yaw": 0.0
-    },
-    "coffee": {
-      "position": [
-        3.45,
-        0.75,
-        -4.45
-      ],
-      "yaw": 0.3
-    },
-    "takeout": {
-      "position": [
-        2.62,
-        0.75,
-        -4.58
-      ],
-      "yaw": 0.25
-    },
-    "snack": {
-      "position": [
-        2.0,
-        0.5548,
-        -4.72
-      ],
-      "yaw": 0.4
-    },
-    "bed": {
-      "position": [
-        0.92,
-        0.78,
-        -3.7
-      ],
-      "yaw": 0.35
-    },
-    "plant": {
-      "position": [
-        3.6,
-        0.8,
-        -4.93
-      ],
-      "yaw": 0.4
-    },
-    "speaker": {
-      "position": [
-        4.12,
-        0.55,
-        -4.75
-      ],
-      "yaw": 0.0
-    },
-    "controller": {
-      "position": [
-        5.0,
-        0.55,
-        -4.67
-      ],
-      "yaw": -0.4
-    },
-    "gym_bag": {
-      "position": [
-        4.75,
-        0.0,
-        -3.45
-      ],
-      "yaw": 0.5
-    },
-    "groceries": {
-      "position": [
-        5.4,
-        0.0,
-        -2.0
-      ],
-      "yaw": 0.3
-    }
-  },
-  "street": {
-    "backdrop": "assets/home3d/studio/street.jpg",
-    "environment": "assets/home3d/studio/street_env.png",
-    "camera": {
-      "position": [
-        -2.4,
-        1.65,
-        14.5
-      ],
-      "target": [
-        0.6,
-        3.2,
-        2.5
-      ],
-      "fovY": 54.0
-    },
-    "carFrom": [
-      -17.0,
-      0.0,
-      5.0
-    ],
-    "carTo": [
-      0.8,
-      0.0,
-      5.0
-    ]
-  },
-  "poster": {
-    "center": [
-      0.94,
-      1.836,
-      -4.99
-    ],
-    "width": 1.25,
-    "height": 0.85
-  },
-  "propSlots": {
-    "desk": [
-      {
-        "position": [
-          3.42,
-          0.75,
-          -4.78
-        ],
-        "yaw": -0.175
-      }
-    ],
-    "desk_wall": [
-      {
-        "position": [
-          3.92,
-          1.38,
-          -4.995
-        ],
-        "yaw": 0.0
-      }
-    ],
-    "wall": [
-      {
-        "position": [
-          4.55,
-          1.9,
-          -4.99
-        ],
-        "yaw": 0.0
-      }
-    ],
-    "floor": [
-      {
-        "position": [
-          3.78,
-          0,
-          -4.2
-        ],
-        "yaw": 0.0
-      },
-      {
-        "position": [
-          5.5,
-          0,
-          -3.35
-        ],
-        "yaw": 0.175
-      },
-      {
-        "position": [
-          4.65,
-          0,
-          -4.05
-        ],
-        "yaw": -0.175
-      }
-    ],
-    "door": [
-      {
-        "position": [
-          1.95,
-          0,
-          -2.75
-        ],
-        "yaw": -0.262
-      }
-    ],
-    "corner": [
-      {
-        "position": [
-          5.95,
-          0,
-          -3.75
-        ],
-        "yaw": -1.571
-      }
-    ],
-    "open": [
-      {
-        "position": [
-          1.6,
-          0,
-          -2.45
-        ],
-        "yaw": 0.0
-      }
-    ],
-    "bed": [
-      {
-        "position": [
-          0.95,
-          0.78,
-          -3.05
-        ],
-        "yaw": 1.571
-      }
-    ],
-    "table": [
-      {
-        "position": [
-          3.85,
-          0.37,
-          -2.45
-        ],
-        "yaw": 0.349
-      }
-    ]
+ "id": "studio",
+ "name": "Studio apartment",
+ "room": {
+  "backdrop": "assets/home3d/studio/room.jpg",
+  "environment": "assets/home3d/studio/room_env.png",
+  "camera": {
+   "position": [
+    3.2,
+    1.62,
+    0.85
+   ],
+   "target": [
+    3.25,
+    1.0,
+    -3.8
+   ],
+   "fovY": 64.0
   }
+ },
+ "avatar": {
+  "position": [
+   2.8,
+   0.0,
+   -1.7
+  ],
+  "lookAt": [
+   3.2,
+   1.62,
+   0.85
+  ]
+ },
+ "tv": {
+  "center": [
+   4.55,
+   0.9,
+   -4.766
+  ],
+  "width": 0.97,
+  "height": 0.55,
+  "yaw": 0.0
+ },
+ "slots": {
+  "laptop": {
+   "position": [
+    2.95,
+    0.75,
+    -4.58
+   ],
+   "yaw": 0.0
+  },
+  "monitor": {
+   "position": [
+    3.0,
+    0.75,
+    -4.8
+   ],
+   "yaw": 0.0
+  },
+  "desk_lamp": {
+   "position": [
+    3.45,
+    0.75,
+    -4.76
+   ],
+   "yaw": 0.0
+  },
+  "coffee": {
+   "position": [
+    3.45,
+    0.75,
+    -4.45
+   ],
+   "yaw": 0.3
+  },
+  "takeout": {
+   "position": [
+    2.62,
+    0.75,
+    -4.58
+   ],
+   "yaw": 0.25
+  },
+  "snack": {
+   "position": [
+    2.0,
+    0.5548,
+    -4.72
+   ],
+   "yaw": 0.4
+  },
+  "bed": {
+   "position": [
+    0.92,
+    0.78,
+    -3.7
+   ],
+   "yaw": 0.35
+  },
+  "plant": {
+   "position": [
+    3.6,
+    0.8,
+    -4.93
+   ],
+   "yaw": 0.4
+  },
+  "speaker": {
+   "position": [
+    4.12,
+    0.55,
+    -4.75
+   ],
+   "yaw": 0.0
+  },
+  "controller": {
+   "position": [
+    5.0,
+    0.55,
+    -4.67
+   ],
+   "yaw": -0.4
+  },
+  "gym_bag": {
+   "position": [
+    4.75,
+    0.0,
+    -3.45
+   ],
+   "yaw": 0.5
+  },
+  "groceries": {
+   "position": [
+    5.4,
+    0.0,
+    -2.0
+   ],
+   "yaw": 0.3
+  }
+ },
+ "street": {
+  "backdrop": "assets/home3d/studio/street.jpg",
+  "environment": "assets/home3d/studio/street_env.png",
+  "camera": {
+   "position": [
+    -2.4,
+    1.65,
+    14.5
+   ],
+   "target": [
+    0.6,
+    3.2,
+    2.5
+   ],
+   "fovY": 54.0
+  },
+  "carFrom": [
+   -17.0,
+   0.0,
+   5.0
+  ],
+  "carTo": [
+   0.8,
+   0.0,
+   5.0
+  ],
+  "route": {
+   "door": [
+    0.0,
+    0.14,
+    0.25
+   ],
+   "walkway": [
+    [
+     0.0,
+     0.14,
+     1.5
+    ]
+   ],
+   "stop": [
+    1.6,
+    0.14,
+    2.5
+   ],
+   "bus": [
+    6.5,
+    0.0,
+    4.6
+   ],
+   "bike": [
+    -2.2,
+    0.14,
+    2.75
+   ]
+  }
+ },
+ "poster": {
+  "center": [
+   0.94,
+   1.836,
+   -4.99
+  ],
+  "width": 1.25,
+  "height": 0.85
+ },
+ "propSlots": {
+  "desk": [
+   {
+    "position": [
+     3.42,
+     0.75,
+     -4.78
+    ],
+    "yaw": -0.175
+   }
+  ],
+  "desk_wall": [
+   {
+    "position": [
+     3.92,
+     1.38,
+     -4.995
+    ],
+    "yaw": 0.0
+   }
+  ],
+  "wall": [
+   {
+    "position": [
+     4.55,
+     1.9,
+     -4.99
+    ],
+    "yaw": 0.0
+   }
+  ],
+  "floor": [
+   {
+    "position": [
+     3.78,
+     0,
+     -4.2
+    ],
+    "yaw": 0.0
+   },
+   {
+    "position": [
+     5.5,
+     0,
+     -3.35
+    ],
+    "yaw": 0.175
+   },
+   {
+    "position": [
+     4.65,
+     0,
+     -4.05
+    ],
+    "yaw": -0.175
+   }
+  ],
+  "door": [
+   {
+    "position": [
+     1.95,
+     0,
+     -2.75
+    ],
+    "yaw": -0.262
+   }
+  ],
+  "corner": [
+   {
+    "position": [
+     5.95,
+     0,
+     -3.75
+    ],
+    "yaw": -1.571
+   }
+  ],
+  "open": [
+   {
+    "position": [
+     1.6,
+     0,
+     -2.45
+    ],
+    "yaw": 0.0
+   }
+  ],
+  "bed": [
+   {
+    "position": [
+     0.95,
+     0.78,
+     -3.05
+    ],
+    "yaw": 1.571
+   }
+  ],
+  "table": [
+   {
+    "position": [
+     3.85,
+     0.37,
+     -2.45
+    ],
+    "yaw": 0.349
+   }
+  ]
+ },
+ "door": {
+  "inside": [
+   5.8,
+   0.0,
+   -4.55
+  ],
+  "outside": [
+   5.8,
+   0.0,
+   -6.0
+  ],
+  "openBackdrop": "assets/home3d/studio/room_open.jpg",
+  "region": [
+   0.5915,
+   0.2502,
+   1.0,
+   0.6541
+  ]
+ },
+ "desk": {
+  "seat": [
+   3.2,
+   0.44,
+   -3.95
+  ],
+  "lookAt": [
+   2.9045,
+   0.44,
+   -4.9053
+  ]
+ }
 }

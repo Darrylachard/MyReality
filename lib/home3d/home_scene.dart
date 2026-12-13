@@ -36,6 +36,70 @@ class HomeSet {
   );
 }
 
+/// The room's front door (home.json `door`): a point just inside it and one
+/// in the hall beyond, plus the room rendered with the door open.
+class HomeDoor {
+  const HomeDoor({
+    required this.inside,
+    required this.outside,
+    this.openBackdrop,
+  });
+  final vm.Vector3 inside;
+  final vm.Vector3 outside;
+
+  /// The room still with the door swung open (null: the door is always
+  /// open, as at Mom's place).
+  final String? openBackdrop;
+
+  static HomeDoor? fromJson(Object? m) => m is Map<String, dynamic>
+      ? HomeDoor(
+          inside: _v3(m['inside']),
+          outside: _v3(m['outside']),
+          openBackdrop: m['openBackdrop'] as String?,
+        )
+      : null;
+}
+
+/// Where the character sits to work at home (the desk chair).
+class HomeDesk {
+  const HomeDesk(this.seat, this.lookAt);
+  final vm.Vector3 seat;
+  final vm.Vector3 lookAt;
+
+  static HomeDesk? fromJson(Object? m) => m is Map<String, dynamic>
+      ? HomeDesk(_v3(m['seat']), _v3(m['lookAt']))
+      : null;
+}
+
+/// The way in and out on the street shot (home.json `street.route`): the
+/// building's door, the walk from the pavement to it (pavement first),
+/// the bus stop, where the bus pulls up (its centre), and the parked bike.
+/// Vehicles drive along -X (kerb on the building side).
+class StreetRoute {
+  const StreetRoute({
+    required this.door,
+    required this.walkway,
+    required this.stop,
+    required this.bus,
+    required this.bike,
+  });
+  final vm.Vector3 door;
+  final List<vm.Vector3> walkway;
+  final vm.Vector3 stop;
+  final vm.Vector3 bus;
+  final vm.Vector3 bike;
+
+  static StreetRoute? fromJson(Object? m) => m is Map<String, dynamic>
+      ? StreetRoute(
+          door: _v3(m['door']),
+          walkway: [for (final p in m['walkway'] as List) _v3(p)],
+          stop: _v3(m['stop']),
+          bus: _v3(m['bus']),
+          bike: _v3(m['bike']),
+        )
+      : null;
+}
+
 class HomeSlot {
   const HomeSlot(this.position, this.yaw);
   final vm.Vector3 position;
@@ -66,11 +130,19 @@ class HomeScene {
     this.posterHeight = 0,
     this.propSlots = const {},
     this.door,
+    this.desk,
+    this.route,
   });
 
-  /// Where the character leaves the room (optional `door` in home.json;
-  /// without it they walk out of frame to the camera's right).
-  final vm.Vector3? door;
+  /// The front door the character walks out through (null: out of frame
+  /// to the camera's right, for sets without one).
+  final HomeDoor? door;
+
+  /// The desk chair, for working at home.
+  final HomeDesk? desk;
+
+  /// The way in and out on the street shot.
+  final StreetRoute? route;
 
   /// Spots for activity props, by kind (desk, floor, corner, …), best first.
   /// Each is also in [slots] as `prop.<kind>.<index>`.
@@ -158,7 +230,9 @@ class HomeScene {
       posterCenter: poster == null ? null : _v3(poster['center']),
       posterWidth: ((poster?['width'] ?? 0) as num).toDouble(),
       posterHeight: ((poster?['height'] ?? 0) as num).toDouble(),
-      door: m['door'] == null ? null : _v3(m['door']),
+      door: HomeDoor.fromJson(m['door']),
+      desk: HomeDesk.fromJson(m['desk']),
+      route: StreetRoute.fromJson(street['route']),
     );
   }
 
@@ -182,7 +256,10 @@ class HomeScene {
 /// home.json holds glTF coordinates (right-handed, Y up). flutter_scene's
 /// importer bakes models into its native space by negating Z, so positions
 /// are mirrored the same way here.
-vm.Vector3 _v3(Object? list) {
+vm.Vector3 _v3(Object? list) => homeVector(list);
+
+/// A home.json / place.json point in flutter_scene's space (Z mirrored).
+vm.Vector3 homeVector(Object? list) {
   final l = (list as List).cast<num>();
   return vm.Vector3(l[0].toDouble(), l[1].toDouble(), -l[2].toDouble());
 }

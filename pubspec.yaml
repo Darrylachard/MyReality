@@ -123,6 +123,15 @@ flutter:
     - assets/home3d/one_bedroom/
     - assets/home3d/house/
     - assets/home3d/tv/
+    # Session 13: arrival shots outside each place (backdrop, light, place.json).
+    - assets/home3d/places/gym/
+    - assets/home3d/places/park/
+    - assets/home3d/places/office/
+    - assets/home3d/places/jobSite/
+    - assets/home3d/places/campus/
+    - assets/home3d/places/library/
+    - assets/home3d/places/cafe/
+    - assets/home3d/places/studio/
     # Activity props: the catalogue only (the .glb models go through the
     # build hook like the items).
     - assets/home3d/props/catalog.json
@@ -131,6 +140,7 @@ flutter:
     # not be listed here (that would ship every model twice).
     - assets/avatar3d/shadow_blob.png
     - assets/avatar3d/studio_env.png
+    - assets/avatar3d/motions.json
     - assets/avatar3d/male/fallback.jpg
     - assets/avatar3d/male/skin_light.jpg
     - assets/avatar3d/male/skin_tan.jpg

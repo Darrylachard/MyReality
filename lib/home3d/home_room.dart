@@ -43,7 +43,11 @@ class HomeRoom extends StatefulWidget {
     this.commute = CommuteClip.walk,
     this.place = Place.gym,
     this.workingAtHome = false,
+    this.arrival,
   });
+
+  /// Shown while the arrival shot plays ("Made it. Let’s work.").
+  final String? arrival;
 
   /// Where the clock-in moment goes (task 13). At home there's no trip.
   final Place place;
@@ -181,7 +185,13 @@ class _HomeRoomState extends State<HomeRoom>
     }
   }
 
+  bool _arriving = false;
+
   void _stageChanged() {
+    final arriving = _stage?.arriving ?? false;
+    if (arriving != _arriving && mounted) {
+      setState(() => _arriving = arriving);
+    }
     final delivering = _stage?.delivering ?? false;
     if (delivering != _delivering && mounted) {
       setState(() => _delivering = delivering);
@@ -234,6 +244,7 @@ class _HomeRoomState extends State<HomeRoom>
       stage.playHeadingOut(
         clip: widget.commute,
         bag: widget.bag,
+        place: widget.place,
         onDone: _momentShown,
       ),
     );
@@ -257,7 +268,13 @@ class _HomeRoomState extends State<HomeRoom>
       _moment = caption;
       _momentOut = false;
     });
-    unawaited(stage.playComingHome(bag: widget.bag, onDone: _momentShown));
+    unawaited(
+      stage.playComingHome(
+        clip: widget.commute,
+        bag: widget.bag,
+        onDone: _momentShown,
+      ),
+    );
   }
 
   void _skipMoment() {
@@ -409,7 +426,9 @@ class _HomeRoomState extends State<HomeRoom>
       );
     }
     final away = _dressing.awayNote;
-    final moment = _moment;
+    final moment = _arriving && _moment != null
+        ? (widget.arrival ?? _moment)
+        : _moment;
     final clockLabel = widget.awayLabel;
     return Card(
       clipBehavior: Clip.antiAlias,
