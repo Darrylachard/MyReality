@@ -7,6 +7,7 @@ library;
 import 'dart:math' as math;
 
 import 'homes.dart';
+import 'journey.dart';
 import 'story_state.dart';
 
 class PaceMessage {
@@ -116,64 +117,48 @@ class Pace {
       );
     }
     final today = dateOnly(now);
-    final name = next.name.toLowerCase();
-    final since = homeSince(s);
-    final weeksHere = today.difference(since).inDays ~/ 7;
-    if (today.difference(s.startDate).inDays < 7 && s.history.isEmpty) {
+    if (s.journeyDay(now) < 7 && s.history.isEmpty) {
       return const PaceMessage(
         'Your pace shows after your first full week.',
         'Not enough days yet.',
       );
     }
-
-    final notes = <String>[];
-    var blocked = false;
-    var storyDate = today;
-
-    // Finished Stories.
+    final name = next.name.toLowerCase();
+    final weeksHere = today.difference(homeSince(s)).inDays ~/ 7;
     final lived = s.homesLived.contains(next.id);
-    final done = s.storiesCompleted(now);
-    if (!lived && done < next.storiesNeeded) {
-      final more = next.storiesNeeded - done;
-      storyDate = addDays(s.finishDate, 21 * (more - 1));
+    final notes = <String>[
+      'Week ${s.journeyWeek(now)} of ${s.journeyWeeks} · '
+          '${Journey.label(s.goal)}.',
+    ];
+
+    // 1. The journey milestone.
+    final unlock = s.unlockDate(next) ?? today;
+    final unlockWeek = Journey.weekOfDay(
+      unlock.difference(s.journeyStart ?? today).inDays,
+    );
+    final timeDays = math.max(0, unlock.difference(today).inDays);
+    if (!lived) {
       notes.add(
-        'Stories: $done of ${next.storiesNeeded} '
-        '(this one ends ${_day(s.lastDate)}).',
+        timeDays > 0
+            ? 'The $name opens in week $unlockWeek (${_day(unlock)}).'
+            : 'The $name opened in week $unlockWeek.',
       );
     }
-    // Progress in a finished Story.
-    String? progressGap;
-    if (!lived && next.progressNeeded > 0) {
-      final last = s.lastFinishedProgress(now);
-      final current = s.ended(now) ? null : s.consistency(now);
-      final need = (next.progressNeeded * 100).round();
-      final metBefore = last != null && last >= next.progressNeeded - 1e-9;
-      if (!metBefore && current != null) {
-        // The best this Story can still reach if every day left is full.
-        final due = s.dueDays(now).length;
-        final total = s.scheduledDays.where((d) => !s.paused(d)).length;
-        final best = total == 0 ? 0.0 : (current * due + (total - due)) / total;
-        final atNow = (current * 100).round();
-        if (best < next.progressNeeded - 1e-9) {
-          blocked = true;
-          progressGap =
-              'needs a Story at $need% or more, and this one can’t reach it';
-          storyDate = addDays(s.finishDate, 21);
-        } else if (current < next.progressNeeded - 1e-9) {
-          notes.add('Progress: $atNow% so far, $need% needed by the end.');
-        }
-      } else if (!metBefore) {
-        blocked = true;
-        progressGap = 'needs a Story at $need% or more';
-      }
+
+    // 2. Consistency: full plan days needed to reach the bar.
+    final (score, counted) = s.journeyScore(now);
+    final bar = lived ? 0.0 : next.consistencyNeeded;
+    final fullDays = Journey.fullDaysToReach(score, counted, bar);
+    final perWeek = math.max(1, s.planDays.length);
+    if (bar > 0) {
+      notes.add(
+        'Consistency ${(score * 100).round()}%, '
+        '${(bar * 100).round()}% needed.',
+      );
     }
-    // A raise.
-    if (!lived && next.needsRaise && !s.raiseEverEarned) {
-      blocked = true;
-      notes.add('Raise: not earned yet.');
-    }
-    // Money for the deposit (and rent on hold).
-    final deposit = lived ? 0 : next.depositCents;
+
+    // 3. Money for the deposit (and rent on hold).
+    final deposit = s.depositFor(next);
     final have = s.savings + s.available;
     final gap = math.max(0, deposit + s.rentOwed - have);
     final gain = weeklyGain(s, now);
@@ -188,46 +173,92 @@ class Pace {
       );
     }
     if (s.rentOwed > 0) notes.add('Rent on hold: ${_money(s.rentOwed)}.');
-
-    int? weeksFor(int perWeek) {
-      if (gap == 0) return 0;
-      if (perWeek <= 0) return null;
-      return (gap / perWeek).ceil();
-    }
-
-    int? total(int? moneyWeeks) {
-      if (blocked || moneyWeeks == null) return null;
-      final storyWeeks = (storyDate.difference(today).inDays / 7).ceil();
-      return math.max(math.max(storyWeeks, moneyWeeks), 1);
-    }
-
-    final weeks = total(weeksFor(gain));
     final extra = extraWeekly(s, now);
-    final faster = total(weeksFor(gain + extra));
-    if (extra > 0) {
+    if (extra > 0 && gap > 0) {
       notes.add(
         '$extraMinutes more minutes a plan day ≈ +${_money(extra)} a week.',
       );
     }
     final mathText = notes.join('\n');
 
-    String inWeeks(int w) => w <= 1 ? 'about a week' : '~$w weeks';
-    if (weeks != null && weeks <= horizonWeeks) {
-      final more = faster != null && faster < weeks
-          ? ' $extraMinutes more minutes a day makes it ${inWeeks(faster)}.'
+    // Weeks until each requirement is met at this pace (null = never).
+    final moneyWeeks = gap == 0 ? 0 : (gain > 0 ? (gap / gain).ceil() : null);
+    final timeWeeks = (timeDays / 7).ceil();
+    final onPaceWeeks = moneyWeeks == null || fullDays > 0
+        ? null
+        : math.max(timeWeeks, moneyWeeks);
+
+    String about(int w) => w <= 1 ? 'about a week' : 'about $w weeks';
+    // Everything is there but where the money sits: say the one step.
+    if (timeDays == 0 && fullDays == 0 && gap == 0) {
+      return PaceMessage(
+        s.rentOwed > 0
+            ? 'Catch up your rent on hold and you can move into ${_at(next)}.'
+            : 'Move ${_money(deposit)} to Savings and you can move into '
+                  '${_at(next)}.',
+        mathText,
+        weeks: 0,
+      );
+    }
+    if (onPaceWeeks != null && onPaceWeeks <= timeWeeks) {
+      return PaceMessage(
+        'On pace for ${_at(next)} by week $unlockWeek.',
+        mathText,
+        weeks: onPaceWeeks,
+      );
+    }
+
+    // Behind, but a few full days or weeks close the gap: say how.
+    final daysWeeks = fullDays == 0
+        ? 0
+        : fullDays <= perWeek * horizonWeeks
+        ? (fullDays / perWeek).ceil()
+        : null;
+    if (daysWeeks != null &&
+        moneyWeeks != null &&
+        math.max(daysWeeks, moneyWeeks) <= horizonWeeks) {
+      final needWeeks = math.max(daysWeeks, moneyWeeks);
+      final late = math.max(1, needWeeks - timeWeeks);
+      final weeks = math.max(timeWeeks, needWeeks);
+      if (fullDays > 0 && daysWeeks >= moneyWeeks) {
+        final days = fullDays == 1
+            ? 'one extra full day'
+            : '$fullDays full days';
+        if (timeDays > 0 && daysWeeks <= timeWeeks) {
+          return PaceMessage(
+            'The $name opens in week $unlockWeek. '
+            '${_cap(days)} before then keep you on pace.',
+            mathText,
+            weeks: weeks,
+          );
+        }
+        return PaceMessage(
+          'Behind by ${about(late)}: '
+          '$days${daysWeeks <= 1 ? ' this week' : ''} '
+          '${fullDays == 1 ? 'catches' : 'catch'} you up.',
+          mathText,
+          weeks: weeks,
+        );
+      }
+      final faster = extra > 0 ? (gap / (gain + extra)).ceil() : moneyWeeks;
+      final tip = faster < moneyWeeks
+          ? ' $extraMinutes more minutes a plan day makes it ${about(faster)}.'
           : '';
       return PaceMessage(
-        'At this pace you move into ${_at(next)} in ${inWeeks(weeks)}.$more',
+        timeDays == 0
+            ? 'Behind by ${about(late)}: the deposit needs '
+                  '${_money(gap)} more.$tip'
+            : 'At this pace you move into ${_at(next)} in '
+                  '${about(moneyWeeks)}.$tip',
         mathText,
         weeks: weeks,
       );
     }
 
     // Out of reach at this pace: honest, kind, one small step.
-    final need = progressGap != null
-        ? 'The $name $progressGap.'
-        : next.needsRaise && !s.raiseEverEarned
-        ? 'The $name needs a raise first.'
+    final need = fullDays > 0
+        ? 'The $name needs ${(bar * 100).round()}% consistency; '
+              'you’re at ${(score * 100).round()}%.'
         : gap > 0
         ? 'The $name needs ${_money(gap)} more.'
         : 'The $name is still a way off.';
@@ -238,7 +269,8 @@ class Pace {
       '$lead $need What’s one thing you can add this week?',
       mathText,
       stagnant: true,
-      weeks: faster,
     );
   }
+
+  static String _cap(String t) => t[0].toUpperCase() + t.substring(1);
 }

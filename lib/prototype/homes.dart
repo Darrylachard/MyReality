@@ -2,10 +2,15 @@
 /// Story rules, screens and tests all read the same numbers.
 ///
 /// Rent is weekly, charged on payday after essentials and before
-/// subscriptions, only while a Story is running. Numbers are tuned to the
-/// real wage, tax and $64/workday essentials math in story_state.dart and
-/// proven in test/housing_test.dart: someone meeting most targets climbs a
-/// step each Story; someone who only shows up can stay but not climb.
+/// subscriptions, only while a Story is running. It is the same for every
+/// goal length, because the weekly pay is the same for everyone.
+///
+/// Moving up (Dec 12 2026, "your goal sets the pace") needs three things,
+/// see journey.dart: the journey milestone for the step, the home's
+/// consistency bar, and the money (a deposit scaled to the goal length, and
+/// no rent on hold). Numbers are tuned to the real wage, tax and
+/// $64/workday essentials math in story_state.dart and proven in
+/// test/goal_pace_test.dart for goals of 1 to 12 months.
 library;
 
 class HomeInfo {
@@ -18,9 +23,7 @@ class HomeInfo {
     required this.blurb,
     required this.rentLabel,
     required this.sender,
-    this.storiesNeeded = 0,
-    this.progressNeeded = 0,
-    this.needsRaise = false,
+    this.consistencyNeeded = 0,
     this.starter = false,
   });
 
@@ -30,7 +33,8 @@ class HomeInfo {
   final int rung;
   final int weeklyRentCents;
 
-  /// Paid once from Savings on moving in (0 for start homes).
+  /// Paid once from Savings on moving in (0 for start homes), for a
+  /// 3-month goal. Other lengths scale it: see [depositFor].
   final int depositCents;
 
   /// Ledger title of the weekly charge.
@@ -39,13 +43,19 @@ class HomeInfo {
   /// Who sends inbox messages about this home.
   final String sender;
 
-  /// Finished Stories needed before moving in.
-  final int storiesNeeded;
-
-  /// Weighted progress the last finished Story must reach (0 = none).
-  final double progressNeeded;
-  final bool needsRaise;
+  /// The journey's consistency (average weighted completion of its plan
+  /// days so far, paused days left out) needed to move in.
+  final double consistencyNeeded;
   final bool starter;
+
+  /// The deposit for a goal of [months]: the 3-month deposit scaled by
+  /// months / 3, rounded to $5 (at least $5). A shorter climb has fewer
+  /// paydays between steps, so each step costs less; a longer one costs more.
+  int depositFor(int months) {
+    if (depositCents == 0) return 0;
+    final scaled = depositCents * months / 3;
+    return (scaled / 500).round().clamp(1, 1 << 30) * 500;
+  }
 }
 
 class Homes {
@@ -83,7 +93,7 @@ class Homes {
       rung: 1,
       weeklyRentCents: 3500,
       depositCents: 3500,
-      storiesNeeded: 1,
+      consistencyNeeded: .25,
       blurb: 'More room, a real bed and a kitchenette.',
       rentLabel: 'Rent · Motel room',
       sender: 'Motel front desk',
@@ -94,8 +104,7 @@ class Homes {
       rung: 2,
       weeklyRentCents: 5000,
       depositCents: 10000,
-      storiesNeeded: 2,
-      progressNeeded: .7,
+      consistencyNeeded: .5,
       blurb: 'Bright, clean and properly furnished.',
       rentLabel: 'Rent · Studio apartment',
       sender: 'Your landlord',
@@ -106,8 +115,7 @@ class Homes {
       rung: 3,
       weeklyRentCents: 7000,
       depositCents: 14000,
-      storiesNeeded: 3,
-      needsRaise: true,
+      consistencyNeeded: .7,
       blurb: 'A separate bedroom and a real living room.',
       rentLabel: 'Rent · 1-bedroom',
       sender: 'Your landlord',
@@ -118,8 +126,7 @@ class Homes {
       rung: 4,
       weeklyRentCents: 9500,
       depositCents: 38000,
-      storiesNeeded: 4,
-      progressNeeded: .7,
+      consistencyNeeded: .8,
       blurb: 'Your own front door, a big living room and a yard.',
       rentLabel: 'Rent · House',
       sender: 'Your landlord',
@@ -134,6 +141,8 @@ class Homes {
   }
 
   static HomeInfo atRung(int rung) => all.firstWhere((h) => h.rung == rung);
+
+  static const topRung = 4;
 
   /// The next home up from [id], or null at the top.
   static HomeInfo? nextAfter(String id) {

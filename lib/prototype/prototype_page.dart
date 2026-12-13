@@ -404,7 +404,8 @@ class _PrototypePageState extends State<PrototypePage>
           const SizedBox(height: 10),
           LinearProgressIndicator(
             value:
-                ((dateOnly(now).difference(data.startDate).inHours / 24) / 21)
+                ((dateOnly(now).difference(data.startDate).inHours / 24) /
+                        data.storyDays)
                     .clamp(0.0, 1.0),
           ),
           const SizedBox(height: 8),

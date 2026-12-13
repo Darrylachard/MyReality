@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'activities.dart';
 import 'daily_progress.dart';
 import 'homes.dart';
+import 'journey.dart';
 import 'shop_catalog.dart';
 
 String dateKey(DateTime value) {
@@ -290,12 +291,21 @@ class PastStory {
   bool get deliverableDone => data['done'] ?? false;
   bool get raise => data['raise'] != null;
 
-  /// The full Story, rebuilt for read-only views (pay statements, days).
-  StoryState get story => StoryState.fromMap({
+  /// The full Story, rebuilt for read-only views (pay statements, days)
+  /// and the journey's consistency. Built once.
+  late final StoryState story = StoryState.fromMap({
     ...StoryState().toMap()..remove('activities'),
+    'days': 21,
     ...data,
     'version': 1,
   });
+
+  /// Each counted plan day of this finished Story and its completion
+  /// (paused days left out). Built once, for the journey's consistency.
+  late final List<(DateTime, double)> dueFractions = [
+    for (final d in story.dueDays(story.finishDate))
+      (d, story.fraction(story.entry(dateKey(d)))),
+  ];
 }
 
 /// Persist the entire command result in one Hive value. Ledger balances are
@@ -358,6 +368,148 @@ class StoryState {
   /// before rent existed, so an existing user is never made worse off.
   bool rentApplies = false;
 
+  // Life state (Dec 12 2026, "your goal sets the pace"; see journey.dart).
+  /// The goal length in months (1–12). Null only for a save from before
+  /// goals existed, until the user answers or skips the one-time question
+  /// (skipping means [Journey.defaultMonths]).
+  int? goalMonths;
+
+  /// When the current journey began (date key). Null for an old save: the
+  /// journey then counts from the first Story.
+  String? journeyStartKey;
+
+  /// The ladder rung the current journey began on (0 for the first one).
+  int journeyFromRung = 0;
+
+  /// The user saw the end-of-journey celebration and chose to keep going.
+  bool journeyAck = false;
+
+  /// Story-only: the chapter's length in days (21; 28 for a 1-month goal).
+  int storyDays = 21;
+
+  int get goal => goalMonths ?? Journey.defaultMonths;
+
+  /// An existing user who hasn't been asked how long their goal is.
+  bool get needsGoalQuestion =>
+      goalMonths == null && (started || history.isNotEmpty);
+
+  /// The journey's first day: set explicitly, or the first Story's start.
+  DateTime? get journeyStart {
+    if (journeyStartKey != null) return DateTime.parse(journeyStartKey!);
+    if (history.isNotEmpty) return DateTime.parse(history.first.start);
+    return started ? startDate : null;
+  }
+
+  int get journeyDays => Journey.daysFor(goal);
+  int get journeyWeeks => Journey.weeksFor(goal);
+  DateTime? get journeyEnd {
+    final js = journeyStart;
+    return js == null ? null : addDays(js, journeyDays);
+  }
+
+  /// Days since the journey began (0 on its first day, never negative).
+  int journeyDay(DateTime now) {
+    final js = journeyStart;
+    if (js == null) return 0;
+    return math.max(0, dateOnly(now).difference(js).inDays);
+  }
+
+  /// "Week 5 of 13": the current journey week, 1 to [journeyWeeks].
+  int journeyWeek(DateTime now) =>
+      math.min(journeyWeeks, Journey.weekOfDay(journeyDay(now)));
+
+  /// When [home] unlocks on this journey (null before any Story).
+  DateTime? unlockDate(HomeInfo home) {
+    final js = journeyStart;
+    if (js == null) return null;
+    return addDays(
+      js,
+      Journey.unlockDay(home.rung, goal, fromRung: journeyFromRung),
+    );
+  }
+
+  /// The journey's consistency: average weighted completion of every due
+  /// plan day since the journey began, across its Stories (paused days are
+  /// left out, so they neither help nor hurt). Returns (average, days).
+  (double, int) journeyScore(DateTime now) {
+    final from = journeyStart;
+    if (from == null) return (0, 0);
+    var sum = 0.0;
+    var n = 0;
+    for (final p in history) {
+      for (final (d, f) in p.dueFractions) {
+        if (d.isBefore(from)) continue;
+        sum += f;
+        n++;
+      }
+    }
+    if (started) {
+      for (final d in dueDays(now)) {
+        if (d.isBefore(from)) continue;
+        sum += fraction(entry(dateKey(d)));
+        n++;
+      }
+    }
+    return (n == 0 ? 0.0 : sum / n, n);
+  }
+
+  double journeyConsistency(DateTime now) => journeyScore(now).$1;
+
+  /// Reached the top of the ladder on this journey.
+  bool get reachedHouse =>
+      (homeInfo?.rung ?? 0) >= Homes.topRung && journeyFromRung < Homes.topRung;
+
+  /// The journey is over: the house reached, or its end date passed.
+  bool journeyComplete(DateTime now) {
+    final end = journeyEnd;
+    if (end == null) return false;
+    return reachedHouse || !dateOnly(now).isBefore(end);
+  }
+
+  /// Time for the celebration and "What's next?".
+  bool showJourneyEnd(DateTime now) => journeyComplete(now) && !journeyAck;
+
+  /// The deposit for [home] on this goal (0 for a home lived in before).
+  int depositFor(HomeInfo home) =>
+      homesLived.contains(home.id) ? 0 : home.depositFor(goal);
+
+  /// Sets (or changes) the goal length. A change mid-journey keeps the same
+  /// start, so it changes the pace from today; nothing earned is lost. The
+  /// new end must still be ahead (except for the first answer of an
+  /// existing user, whose journey counts from their first Story).
+  void setGoal(DateTime now, int months) {
+    if (months < Journey.minMonths || months > Journey.maxMonths) {
+      throw ArgumentError('Pick 1 to 12 months');
+    }
+    final js = journeyStart;
+    if (goalMonths != null && js != null && !journeyComplete(now)) {
+      final end = addDays(js, Journey.daysFor(months));
+      if (!end.isAfter(dateOnly(now))) {
+        throw ArgumentError(
+          'You’re in week ${journeyWeek(now)}: pick a longer goal',
+        );
+      }
+    }
+    goalMonths = months;
+    if (js != null) journeyStartKey = dateKey(js);
+  }
+
+  /// "What's next?": a new goal from today, climbing on from this home.
+  /// Home, money, things and history all stay.
+  void newJourney(DateTime now, int months) {
+    if (months < Journey.minMonths || months > Journey.maxMonths) {
+      throw ArgumentError('Pick 1 to 12 months');
+    }
+    goalMonths = months;
+    journeyStartKey = dateKey(now);
+    journeyFromRung = homeInfo?.rung ?? 0;
+    journeyAck = false;
+  }
+
+  // TRANSPORT LADDER HOOK (later, for long-term users, VISION.md): after
+  // the house, a second ladder (walk → bus/rideshare → bike → used car →
+  // dream car) would continue the journey here. Not built yet.
+
   HomeInfo? get homeInfo => Homes.byId(home);
   int get unreadCount => inbox.where((m) => !m.read).length;
   int get storyNumber => history.length + 1;
@@ -365,8 +517,9 @@ class StoryState {
 
   bool get started => start != null;
   DateTime get startDate => DateTime.parse(start!);
-  // Inclusive 21-day Story; the next date is the final settlement boundary.
-  DateTime get finishDate => addDays(startDate, 21);
+  // Inclusive [storyDays]-day Story; the next date is the final settlement
+  // boundary.
+  DateTime get finishDate => addDays(startDate, storyDays);
   DateTime get lastDate => addDays(finishDate, -1);
   bool ended(DateTime now) => started && !dateOnly(now).isBefore(finishDate);
   int balance(String account) =>
@@ -433,7 +586,7 @@ class StoryState {
   List<DateTime> get scheduledDays => !started
       ? []
       : [
-          for (var i = 0; i < 21; i++)
+          for (var i = 0; i < storyDays; i++)
             if (scheduled(addDays(startDate, i))) addDays(startDate, i),
         ];
 
@@ -624,6 +777,7 @@ class StoryState {
     required bool nextMonday,
     String? startHome,
     List<Activity>? activities,
+    int? goalMonths,
   }) {
     if (started) throw StateError('This prototype supports one Story');
     final plan = activities ?? [Activity.legacyCoding(minutes)];
@@ -635,9 +789,19 @@ class StoryState {
     if (name.trim().isEmpty || outcome.trim().isEmpty) {
       throw ArgumentError('Enter a goal and what will be ready at the end');
     }
+    if (goalMonths != null &&
+        (goalMonths < Journey.minMonths || goalMonths > Journey.maxMonths)) {
+      throw ArgumentError('Pick 1 to 12 months');
+    }
     final today = dateOnly(now);
     final first = nextMonday ? addDays(today, 8 - today.weekday) : today;
     start = dateKey(first);
+    if (goalMonths != null && this.goalMonths == null) {
+      this.goalMonths = goalMonths;
+    }
+    // The journey starts with the first Story (an existing user's too).
+    journeyStartKey ??= history.isEmpty ? start : history.first.start;
+    storyDays = Journey.storyDaysFor(goal);
     title = name.trim();
     deliverable = outcome.trim();
     why = reason.trim();
@@ -666,6 +830,10 @@ class StoryState {
 
   static const maxActivities = 12;
 
+  /// The smallest daily plan, in "minutes" (a habit counts 10): small and
+  /// reachable, but still showing up.
+  static const minPlanMinutes = 15;
+
   /// Throws ArgumentError with short user-facing copy if [plan] can't be a
   /// Story's daily plan.
   static void validatePlan(List<Activity> plan) {
@@ -690,6 +858,16 @@ class StoryState {
     if (!plan.any((a) => a.timed) && plan.length < 3) {
       // One tap shouldn't be a whole day's work.
       throw ArgumentError('Add a timed activity or at least 3 habits');
+    }
+    final timed = plan.where((a) => a.timed);
+    final days = {for (final a in timed.isEmpty ? plan : timed) ...a.days};
+    for (final d in days) {
+      final weight = DayPlan(plan.where((a) => a.days.contains(d))).weight;
+      if (weight < minPlanMinutes) {
+        throw ArgumentError(
+          'Plan at least $minPlanMinutes minutes a day (a habit counts 10)',
+        );
+      }
     }
   }
 
@@ -1030,42 +1208,44 @@ class StoryState {
 
   bool get raiseEverEarned => raisedFrom != null || history.any((p) => p.raise);
 
-  /// The checklist for moving into [id], in display order.
+  /// The checklist for moving into [id], in display order: the journey
+  /// milestone, the consistency bar, the deposit and no rent on hold. A
+  /// home lived in before only needs no rent on hold.
   List<MoveRequirement> moveRequirements(DateTime now, String id) {
     final target = Homes.byId(id);
     final current = homeInfo;
     if (target == null || current == null) return const [];
     final lived = homesLived.contains(id);
-    final done = storiesCompleted(now);
-    final last = lastFinishedProgress(now);
+    final unlock = unlockDate(target);
+    final score = journeyConsistency(now);
+    final deposit = depositFor(target);
+    String pct(double v) => '${(v * 100).round()}%';
     return [
-      if (!lived && target.storiesNeeded > 0)
+      if (!lived && target.rung > 0)
         MoveRequirement(
-          target.storiesNeeded == 1
-              ? 'Finish a Story'
-              : 'Finish ${target.storiesNeeded} Stories',
-          done >= target.storiesNeeded,
-          progress:
-              '${math.min(done, target.storiesNeeded)} of ${target.storiesNeeded}',
+          'Reach week ${Journey.weekOfDay(Journey.unlockDay(target.rung, goal, fromRung: journeyFromRung))} of your goal',
+          unlock != null && !dateOnly(now).isBefore(unlock),
+          progress: unlock == null ? null : 'Opens ${_shortDay(unlock)}',
         ),
-      if (!lived && target.progressNeeded > 0)
+      if (!lived && target.consistencyNeeded > 0)
         MoveRequirement(
-          'Last Story at ${(target.progressNeeded * 100).round()}% or more',
-          last != null && last >= target.progressNeeded - 1e-9,
-          progress: last == null ? null : '${(last * 100).round()}%',
+          'Consistency ${pct(target.consistencyNeeded)} or more',
+          score >= target.consistencyNeeded - 1e-9,
+          progress: '${pct(score)} now',
         ),
-      if (!lived && target.needsRaise)
-        MoveRequirement('Earn a raise', raiseEverEarned),
-      if (!lived && target.depositCents > 0)
+      if (deposit > 0)
         MoveRequirement(
-          'Deposit ${_money(target.depositCents)} in Savings',
-          savings >= target.depositCents,
+          'Deposit ${_money(deposit)} in Savings',
+          savings >= deposit,
           progress:
-              '${_money(math.min(savings, target.depositCents))} of ${_money(target.depositCents)}',
+              '${_money(math.min(savings, deposit))} of ${_money(deposit)}',
         ),
       MoveRequirement('No rent on hold', rentOwed == 0),
     ];
   }
+
+  static String _shortDay(DateTime d) =>
+      '${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.month - 1]} ${d.day}';
 
   bool canMove(DateTime now, String id) {
     final next = home == null ? null : Homes.nextAfter(home!);
@@ -1081,7 +1261,8 @@ class StoryState {
       throw StateError('You can’t move there yet');
     }
     final day = dateKey(now);
-    if (!homesLived.contains(id) && target.depositCents > 0) {
+    final deposit = depositFor(target);
+    if (deposit > 0) {
       ledger.add(
         MoneyEntry(
           'move:$id:${ledger.length}',
@@ -1089,7 +1270,7 @@ class StoryState {
           'Deposit · ${target.name}',
           'savings',
           'housing',
-          -target.depositCents,
+          -deposit,
         ),
       );
     }
@@ -1168,6 +1349,7 @@ class StoryState {
     'rent',
     'activities',
     'pauses',
+    'days',
   ];
 
   void payArrears(DateTime now) {
@@ -1416,6 +1598,12 @@ class StoryState {
     // Added Dec 2026 (activities); optional on load.
     'activities': activities.map((a) => a.toMap()).toList(),
     'pauses': pauses,
+    // Added Dec 12 2026 (goal length, journey); all optional on load.
+    'goalMonths': goalMonths,
+    'journeyStart': journeyStartKey,
+    'journeyFrom': journeyFromRung,
+    'journeyAck': journeyAck,
+    'days': storyDays,
   };
   factory StoryState.fromMap(Map m) {
     if (m['version'] != 1) throw StateError('Unsupported saved Story version');
@@ -1440,6 +1628,11 @@ class StoryState {
           .map((e) => PastStory(Map<String, dynamic>.from(e as Map)))
           .toList()
       ..rentApplies = (m['rent'] as bool?) ?? false
+      ..goalMonths = m['goalMonths'] as int?
+      ..journeyStartKey = m['journeyStart'] as String?
+      ..journeyFromRung = (m['journeyFrom'] as int?) ?? 0
+      ..journeyAck = (m['journeyAck'] as bool?) ?? false
+      ..storyDays = (m['days'] as int?) ?? 21
       ..start = m['start']
       ..title = m['title']
       ..why = m['why']

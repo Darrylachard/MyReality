@@ -33,25 +33,57 @@ void main() {
       expect(pace('ready').weeks, 0);
     });
 
-    test('on track: projected from real numbers, waits for the Story', () {
+    test('on track: the journey milestone sets the date', () {
       final p = pace('hold');
-      // Motel → studio needs 2 finished Stories; this one ends Dec 20.
-      expect(
-        p.text,
-        'At this pace you move into the studio apartment in ~2 weeks.',
-      );
+      // Motel, week 5 of a 3-month goal; the studio opens in week 6.
+      expect(p.text, 'On pace for the studio apartment by week 6.');
       expect(p.stagnant, isFalse);
-      expect(p.math, contains('Stories: 1 of 2'));
+      expect(p.math, contains('Week 5 of 13 · 3-month goal.'));
+      expect(p.math, contains('The studio apartment opens in week 6'));
       expect(p.math, contains('Last 2 weeks: +\$'));
       // The math is only in [math], never in the message.
       expect(p.text, isNot(contains('Last 2 weeks')));
     });
 
-    test('stagnant: honest, kind, one small step', () {
+    test('three weeks off: behind, and how many full days catch up', () {
       final p = pace('reminders');
+      expect(p.stagnant, isFalse);
+      expect(p.text, startsWith('Behind by about a week: '));
+      expect(p.text, endsWith('catch you up.'));
+      expect(p.math, contains('Consistency 45%, 50% needed.'));
+    });
+
+    test('stagnant: honest, kind, one small step', () {
+      // Showing up only (15%) for four weeks at Mom's place: no money left
+      // after essentials, so no full days can buy the motel yet.
+      final s = StoryState()
+        ..begin(
+          DateTime(2026, 9, 28),
+          name: 'a',
+          outcome: 'b',
+          reason: '',
+          nextMonday: false,
+          startHome: Homes.momsPlace,
+        );
+      final first = s.startDate;
+      var now = first;
+      for (var i = 0; i < 28; i++) {
+        now = addDays(first, i);
+        s.settle(now);
+        if (s.ended(now)) {
+          s.startNext(
+            now,
+            name: 'a',
+            outcome: 'b',
+            reason: '',
+            nextMonday: false,
+          );
+        }
+        if (s.scheduled(now)) s.record(now, 18, '', '');
+      }
+      final p = Pace.of(s, now)!;
       expect(p.stagnant, isTrue);
-      expect(p.text, startsWith('You’ve been at the motel room 3 weeks.'));
-      expect(p.text, contains('needs a Story at 70% or more'));
+      expect(p.text, startsWith('You’ve been at Mom’s place 3 weeks.'));
       expect(p.text, endsWith('What’s one thing you can add this week?'));
       for (final w in ['fail', 'lazy', 'lose', 'behind']) {
         expect(p.text.toLowerCase(), isNot(contains(w)));
@@ -103,7 +135,12 @@ void main() {
       final p = Pace.of(s, now)!;
       expect(p.math, contains('Deposit \$35'));
       expect(p.weeks, isNotNull);
-      expect(p.text, startsWith('At this pace you move into the motel room'));
+      // The motel opened in week 4 and the money is there, in Checking.
+      expect(
+        p.text,
+        'Move \$35 to Savings and you can move into the motel room.',
+      );
+      expect(p.weeks, 0);
       // Half effort at Mom's doesn't cover essentials and rent: honest.
       final half = StoryState.fromMap(s.toMap());
       for (final e in half.work) {
