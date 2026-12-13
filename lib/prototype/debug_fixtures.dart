@@ -53,6 +53,9 @@ DebugFixture? debugFixture(String name) {
   // a goal of that many months, moving up whenever they can.
   final journey = _journeyFixture(name);
   if (journey != null) return journey;
+  // clock_<ready|away|forgot|midnight>: clock in / out (task 12 part C).
+  final clock = _clockFixture(name);
+  if (clock != null) return clock;
   final start = DateTime(2026, 11, 30); // a Monday
   final payday = DateTime(2026, 12, 7, 18, 30);
   StoryState paidWeek() {
@@ -388,4 +391,28 @@ DebugFixture? _journeyFixture(String name) {
   }
   s.markAllRead();
   return DebugFixture(s, DateTime(last.year, last.month, last.day, 18, 30));
+}
+
+/// A gym user in week 7 of a 3-month goal, Thursday evening, nothing
+/// recorded today: ready to clock in, clocked in 42 minutes ago, still
+/// clocked in late that night, or still clocked in the next morning.
+DebugFixture? _clockFixture(String name) {
+  final base = _journeyFixture('journey_3_45')!;
+  final s = base.story, evening = base.now; // Thu 6:30 pm
+  DateTime at(int h, int m, [int day = 0]) =>
+      DateTime(evening.year, evening.month, evening.day + day, h, m);
+  switch (name) {
+    case 'clock_ready':
+      return base;
+    case 'clock_away':
+      s.clockIn(evening.subtract(const Duration(minutes: 42)), 'gym');
+      return DebugFixture(s, evening);
+    case 'clock_forgot':
+      s.clockIn(at(18, 10), 'gym');
+      return DebugFixture(s, at(22, 15));
+    case 'clock_midnight':
+      s.clockIn(at(18, 10), 'gym');
+      return DebugFixture(s, at(8, 40, 1));
+  }
+  return null;
 }

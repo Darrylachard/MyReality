@@ -65,7 +65,12 @@ class HomeScene {
     this.posterWidth = 0,
     this.posterHeight = 0,
     this.propSlots = const {},
+    this.door,
   });
+
+  /// Where the character leaves the room (optional `door` in home.json;
+  /// without it they walk out of frame to the camera's right).
+  final vm.Vector3? door;
 
   /// Spots for activity props, by kind (desk, floor, corner, …), best first.
   /// Each is also in [slots] as `prop.<kind>.<index>`.
@@ -153,6 +158,7 @@ class HomeScene {
       posterCenter: poster == null ? null : _v3(poster['center']),
       posterWidth: ((poster?['width'] ?? 0) as num).toDouble(),
       posterHeight: ((poster?['height'] ?? 0) as num).toDouble(),
+      door: m['door'] == null ? null : _v3(m['door']),
     );
   }
 

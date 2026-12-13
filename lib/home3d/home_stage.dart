@@ -6,6 +6,7 @@ import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
 import '../Avatar/avatar_3d_view.dart';
+import 'commute.dart';
 import 'dream_poster.dart';
 import 'home_scene.dart';
 
@@ -72,6 +73,50 @@ abstract final class MoveInTimeline {
       DeliveryTimeline._smooth((t - unpack) / (total - unpack - 0.2));
 }
 
+/// Timing of the heading-out moment (clock in), in seconds: grab the bag,
+/// turn, walk out of the room, then the street shot for the commute clip.
+abstract final class HeadingOutTimeline {
+  static const grab = 0.35;
+  static const turnStart = 0.2;
+  static const turnEnd = 0.7;
+  static const walkEnd = 2.0;
+
+  static double total(CommuteClip c) => walkEnd + c.streetSeconds;
+
+  /// Which shot is on screen at [t].
+  static bool streetAt(double t) => t >= walkEnd;
+
+  /// Bag scale 0..1 (it appears in hand).
+  static double grabAt(double t) => DeliveryTimeline._smooth(t / grab);
+
+  /// Turn from facing the camera to facing the way out, 0..1.
+  static double turnAt(double t) =>
+      DeliveryTimeline._smooth((t - turnStart) / (turnEnd - turnStart));
+
+  /// Walk progress from the character's spot to the way out, 0..1.
+  static double walkAt(double t) =>
+      ((t - turnEnd) / (walkEnd - turnEnd)).clamp(0.0, 1.0);
+
+  /// Progress along the street path, 0..1.
+  static double streetWalkAt(double t, CommuteClip c) =>
+      ((t - walkEnd) / c.streetSeconds).clamp(0.0, 1.0);
+}
+
+/// Timing of the coming-home moment (clock out), in seconds: walk in from
+/// the way out with the bag, set it down, turn to the camera.
+abstract final class ComingHomeTimeline {
+  static const walkEnd = 1.5;
+  static const setDown = 1.6;
+  static const turnEnd = 2.1;
+  static const total = 2.8;
+
+  static double walkAt(double t) => (t / walkEnd).clamp(0.0, 1.0);
+
+  /// Turn from facing the way in to facing the camera, 0..1.
+  static double turnAt(double t) =>
+      DeliveryTimeline._smooth((t - walkEnd) / (turnEnd - walkEnd));
+}
+
 /// Home's 3D set: the pre-rendered room (and street) as camera-matched
 /// backdrops, with the character, the owned and fresh items, the TV screen
 /// and the delivery car as real 3D in front of them.
@@ -116,11 +161,33 @@ class HomeStage extends Avatar3dStage {
 
   bool get movingIn => _moveIn != null;
 
+  // Clock in / clock out.
+  double? _out;
+  double? _in;
+  CommuteClip _clip = CommuteClip.walk;
+  void Function()? _onOutDone;
+  void Function()? _onInDone;
+  Node? _bag;
+  String? _bagAsset;
+  bool _away = false;
+
+  bool get headingOut => _out != null;
+  bool get comingHome => _in != null;
+
+  /// While clocked in the character is out: the room shows them away.
+  bool get away => _away;
+  set away(bool value) {
+    if (value == _away) return;
+    _away = value;
+    notifyListeners();
+  }
+
   bool get delivering => _delivery != null;
 
   /// For tests and tools: true while the street shot is on screen.
   bool get showingStreet =>
-      _delivery != null && DeliveryTimeline.streetAt(_delivery!);
+      (_delivery != null && DeliveryTimeline.streetAt(_delivery!)) ||
+      (_out != null && HeadingOutTimeline.streetAt(_out!));
 
   static const _backdropDistance = 40.0;
 
@@ -157,6 +224,7 @@ class HomeStage extends Avatar3dStage {
     scene.add(_backdrop);
     scene.add(_roomRoot);
     scene.add(_streetRoot..visible = false);
+    if (_bag != null) scene.add(_bag!);
     // Light for the character and items; the default stays if it fails.
     unawaited(_loadLight());
     unawaited(_loadTv());
@@ -447,6 +515,107 @@ class HomeStage extends Avatar3dStage {
     done?.call();
   }
 
+  /// Where the character leaves the room: the home's door if the set has
+  /// one, else out of frame to the camera's right.
+  vm.Vector3 get _exit {
+    final door = home.door;
+    if (door != null) return door;
+    final c = home.room.camera;
+    final f = (c.target - c.position)
+      ..y = 0
+      ..normalize();
+    // flutter_scene's space is mirrored, so up × forward is screen-right.
+    final right = vm.Vector3(0, 1, 0).cross(f)..normalize();
+    return home.avatarPosition + right * 2.0 - f * 0.3;
+  }
+
+  /// The street path: along the road, on the near side of the stopped car.
+  (vm.Vector3, vm.Vector3) get _streetPath {
+    final along = (home.carTo - home.carFrom)
+      ..y = 0
+      ..normalize();
+    final toCam = (home.street.camera.position - home.carTo)
+      ..y = 0
+      ..normalize();
+    final mid = home.carTo + toCam * 2.2;
+    final half = along * (_clip.streetMetres / 2);
+    return (mid - half, mid + half);
+  }
+
+  Future<void> _loadBag(String asset) async {
+    if (_bagAsset == asset && _bag != null) return;
+    try {
+      final bag = await loadScene('assets/home3d/$asset.glb');
+      if (_bag != null) _scene?.remove(_bag!);
+      _bag = bag..visible = false;
+      _bagAsset = asset;
+      _scene?.add(bag);
+      debugPrint('HomeStage: commute bag $asset ready.');
+    } catch (e) {
+      debugPrint('HomeStage: no bag for the commute. $e');
+    }
+  }
+
+  /// Loads the bag ahead of time so it's in hand from the first frame.
+  void preloadBag(String asset) => unawaited(_loadBag(asset));
+
+  /// Plays heading out (grab the bag, walk out, the street). Call only
+  /// when motion is allowed; afterwards the room shows the character away.
+  Future<void> playHeadingOut({
+    CommuteClip clip = CommuteClip.walk,
+    String bag = 'items/gym_bag',
+    void Function()? onDone,
+  }) async {
+    _clip = clip;
+    _onOutDone = onDone;
+    _in = null;
+    _out = 0;
+    notifyListeners();
+    await _loadBag(bag);
+  }
+
+  void skipHeadingOut() {
+    if (_out != null) _finishHeadingOut();
+  }
+
+  void _finishHeadingOut() {
+    _out = null;
+    _away = true;
+    _bag?.visible = false;
+    _setShot(street: false);
+    final done = _onOutDone;
+    _onOutDone = null;
+    notifyListeners();
+    done?.call();
+  }
+
+  /// Plays coming home (walk in with the bag, set it down, face the
+  /// camera). Call only when motion is allowed.
+  Future<void> playComingHome({
+    String bag = 'items/gym_bag',
+    void Function()? onDone,
+  }) async {
+    _onInDone = onDone;
+    _out = null;
+    _away = false;
+    _in = 0;
+    notifyListeners();
+    await _loadBag(bag);
+  }
+
+  void skipComingHome() {
+    if (_in != null) _finishComingHome();
+  }
+
+  void _finishComingHome() {
+    _in = null;
+    _bag?.visible = false;
+    final done = _onInDone;
+    _onInDone = null;
+    notifyListeners();
+    done?.call();
+  }
+
   void _setShot({required bool street}) {
     if (_scene == null) return;
     _streetRoot.visible = street;
@@ -516,22 +685,109 @@ class HomeStage extends Avatar3dStage {
         turn = DeliveryTimeline.turnAt(next);
       }
     }
+    // A long frame (an item loading) never skips the clock moments.
+    final step = math.min(dt, 0.1);
+    final o = _out;
+    if (o != null) {
+      final next = o + step;
+      _out = next;
+      if (next >= HeadingOutTimeline.total(_clip)) {
+        _finishHeadingOut();
+      } else if (!HeadingOutTimeline.streetAt(o) &&
+          HeadingOutTimeline.streetAt(next)) {
+        _setShot(street: true);
+      }
+    }
+    final i = _in;
+    if (i != null) {
+      final next = i + step;
+      _in = next;
+      if (next >= ComingHomeTimeline.total) _finishComingHome();
+    }
     if (character == null) return;
-    character.visible = !showingStreet;
-    character.position = home.avatarPosition;
     final face = _yawToward(home.avatarLookAt);
     final food = home.slots['takeout'];
     final toFood = food == null ? face : _yawToward(food.position);
     final sway = reducedMotion
         ? 0.0
         : 0.12 * math.sin(_time * 2 * math.pi / 12);
+    var position = home.avatarPosition.clone();
+    var yaw = _lerpAngle(face + sway * (1 - turn) + look, toFood, turn);
+    var visible = !showingStreet && !_away;
+    var bag = 0.0;
+    var walking = false;
+    final out = _out, back = _in;
+    if (out != null) {
+      visible = true;
+      bag = HeadingOutTimeline.grabAt(out);
+      if (!HeadingOutTimeline.streetAt(out)) {
+        final w = HeadingOutTimeline.walkAt(out);
+        position = home.avatarPosition + (_exit - home.avatarPosition) * w;
+        yaw = _lerpAngle(
+          face,
+          _yawToward(_exit),
+          HeadingOutTimeline.turnAt(out),
+        );
+        walking = w > 0 && w < 1;
+      } else {
+        final (from, to) = _streetPath;
+        position =
+            from + (to - from) * HeadingOutTimeline.streetWalkAt(out, _clip);
+        yaw = _yawAlong(to - from);
+        walking = true;
+      }
+    } else if (back != null) {
+      visible = true;
+      final w = ComingHomeTimeline.walkAt(back);
+      position = _exit + (home.avatarPosition - _exit) * w;
+      yaw = _lerpAngle(
+        _yawAlong(home.avatarPosition - _exit),
+        face,
+        ComingHomeTimeline.turnAt(back),
+      );
+      bag = back < ComingHomeTimeline.setDown ? 1 : 0;
+      walking = w < 1;
+    }
+    if (walking) {
+      // No walk clip: a light step bob and sway while gliding.
+      final step = _time * 2 * math.pi * 1.8;
+      position.y += 0.035 * math.sin(step).abs();
+      yaw += 0.06 * math.sin(step);
+    }
+    character.visible = visible;
+    character.position = position;
     // Node rotations turn the other way in flutter_scene's mirrored space
     // (as with the slot yaws from Blender), so the computed yaw is negated.
-    character.rotation = vm.Quaternion.axisAngle(
-      vm.Vector3(0, 1, 0),
-      -_lerpAngle(face + sway * (1 - turn) + look, toFood, turn),
-    );
+    character.rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), -yaw);
+    _shadow
+      ?..visible = visible && !showingStreet
+      ..position = vm.Vector3(
+        position.x,
+        home.avatarPosition.y + 0.004,
+        position.z,
+      );
+    final b = _bag;
+    if (b != null) {
+      b.visible = visible && bag > 0;
+      if (b.visible) {
+        // Carried at hip height, on the side the camera sees.
+        var side = vm.Vector3(math.cos(yaw), 0, -math.sin(yaw));
+        final cam = (showingStreet ? home.street : home.room).camera.position;
+        if ((position + side - cam).length > (position - side - cam).length) {
+          side = -side;
+        }
+        b
+          ..position =
+              vm.Vector3(position.x, position.y + 0.55, position.z) +
+              side * 0.28
+          ..rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), -yaw)
+          ..scale = vm.Vector3.all(0.62 * bag);
+      }
+    }
   }
+
+  /// Yaw that turns the character (facing -Z) along [d].
+  static double _yawAlong(vm.Vector3 d) => math.atan2(-d.x, -d.z);
 
   /// The bag drops a few centimetres onto the desk as the room shot opens.
   void _dropBag(double t) {

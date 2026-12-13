@@ -33,6 +33,7 @@ class ReminderLines {
 
   /// After a few ignored reminders: the last one before going quiet.
   static const lastCall = 'Whenever you’re ready, I’ll be here.';
+  static const stillClockedIn = 'Still clocked in? Clock out when you’re done.';
 
   /// Good news.
   static const payday = 'Payday: {amount} landed in Checking.';

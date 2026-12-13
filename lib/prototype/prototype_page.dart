@@ -32,6 +32,8 @@ import 'dream_views.dart';
 import 'pace.dart';
 import 'room_props.dart';
 import 'room_props_views.dart';
+import 'clock.dart';
+import 'clock_views.dart';
 import 'goal_views.dart';
 import 'journey.dart';
 import '../home3d/home_scene.dart' show HomeScene, HomeDressing, PropRequest;
@@ -73,6 +75,23 @@ class _PrototypePageState extends State<PrototypePage>
 
   /// Set right after moving: Home plays the moving-in moment once.
   bool pendingMoveIn = false;
+
+  /// Clock in / out: the moment Home plays once (its caption), the bag
+  /// carried, the recap shown after coming home, and whether the
+  /// forgot-to-clock-out question was asked this open.
+  String? pendingHeadingOut;
+  String? pendingComingHome;
+  String clockBag = 'items/gym_bag';
+  Future<void> Function()? _afterComingHome;
+  bool _forgotAsked = false;
+
+  /// True while a clock-in is being saved: the room isn't shown "away"
+  /// before heading out plays.
+  bool _clockSaving = false;
+
+  /// The room on Home; null context when it isn't built (scrolled away).
+  final _roomKey = GlobalKey(debugLabel: 'homeRoom');
+  bool get _roomShown => _roomKey.currentContext != null;
   Timer? timer;
   Timer? reactionTimer;
 
@@ -94,6 +113,7 @@ class _PrototypePageState extends State<PrototypePage>
       repository = StoryRepository(Hive.box<dynamic>(widget.boxName));
       await _change((_) {});
       unawaited(_loadProps());
+      unawaited(_askForgot());
     } catch (e) {
       if (mounted) {
         setState(
@@ -141,6 +161,7 @@ class _PrototypePageState extends State<PrototypePage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _refresh();
+      _askForgot();
       // Opening the app restarts the reminder back-off.
       _reschedule();
     }
@@ -367,6 +388,13 @@ class _PrototypePageState extends State<PrototypePage>
         ),
       if (data.started) _weekStrip(),
       if (data.started) _scene(),
+      if (data.clock != null && pendingComingHome == null && !_clockSaving)
+        ClockBanner(
+          story: data,
+          now: now,
+          onClockOut: busy ? null : () => _clockOut(),
+          onCancel: busy ? null : _cancelClock,
+        ),
       if (!data.started && data.home == null && data.history.isEmpty)
         OnboardingView(
           busy: busy,
@@ -663,12 +691,22 @@ class _PrototypePageState extends State<PrototypePage>
         spacing: 8,
         runSpacing: 8,
         children: [
+          if (data.clock == null)
+            for (final a in plan.timedItems)
+              FilledButton.tonalIcon(
+                key: ValueKey('clockIn:${a.id}'),
+                onPressed: locked ? null : () => _clockIn(a),
+                icon: const Icon(Icons.timer_outlined),
+                label: Text(Clock.button(a)),
+              ),
           FilledButton(
             onPressed: locked ? null : _record,
             child: Text(today != null ? 'Update today' : 'Record today'),
           ),
           OutlinedButton(
-            onPressed: locked || progress.targetMet ? null : _lifeHappens,
+            onPressed: locked || progress.targetMet || data.clock != null
+                ? null
+                : _lifeHappens,
             child: const Text('Life happens'),
           ),
         ],
@@ -849,6 +887,8 @@ class _PrototypePageState extends State<PrototypePage>
   }
 
   Widget _scene() => HomeRoom(
+    // Keyed so cards appearing above it never rebuild the 3D view.
+    key: _roomKey,
     homeId: data.home ?? Homes.firstApartment,
     dream: data.dream,
     props: _props,
@@ -864,6 +904,23 @@ class _PrototypePageState extends State<PrototypePage>
         if (!s.paused) s.id,
     },
     freshFood: data.freshFood(now).toSet(),
+    awayLabel: data.clock != null && pendingComingHome == null && !_clockSaving
+        ? clockLine(data, now)
+        : null,
+    headingOut: pendingHeadingOut,
+    onHeadingOutShown: () {
+      if (mounted) setState(() => pendingHeadingOut = null);
+    },
+    comingHome: pendingComingHome,
+    onComingHomeShown: () {
+      if (!mounted) return;
+      setState(() => pendingComingHome = null);
+      final recap = _afterComingHome;
+      _afterComingHome = null;
+      if (recap != null) unawaited(recap());
+    },
+    bag: clockBag,
+    commute: commuteFor(data),
     playDelivery: pendingDelivery,
     onDeliveryShown: () {
       if (mounted && pendingDelivery) setState(() => pendingDelivery = false);
@@ -1333,6 +1390,144 @@ class _PrototypePageState extends State<PrototypePage>
             : AvatarReaction.neutral,
       ),
     );
+  }
+
+  /// Clock in: only the start time is saved; Home plays heading out.
+  Future<void> _clockIn(Activity a) async {
+    _clockSaving = true;
+    final saved = await _change((s) => s.clockIn(now, a.id));
+    _clockSaving = false;
+    if (!mounted) return;
+    if (!saved) return setState(() {});
+    setState(() {
+      clockBag = bagFor(a);
+      // Played only where it can be seen.
+      if (_roomShown) pendingHeadingOut = Clock.headingOut(a);
+      _forgotAsked = false;
+    });
+  }
+
+  /// Clock out at [end] (default now): the minutes go into the start day's
+  /// total, Home plays coming home, then the usual recap.
+  Future<void> _clockOut({DateTime? end}) async {
+    final c = data.clock;
+    if (c == null) return;
+    final day = dateKey(c.start);
+    final submittedAt = now;
+    final activity = data.clockActivity;
+    late ClockResult result;
+    var earnedGross = 0;
+    var earnedHours = 0.0;
+    final previousEvent = reactionEvent;
+    final saved = await _change((s) {
+      final previous = s.entry(day);
+      final previousGross = previous == null ? 0 : s.grossFor(previous);
+      final previousHours = s.payFraction(previous) * 8;
+      result = s.clockOut(submittedAt, end: end);
+      final after = s.entry(day);
+      if (after != null) {
+        earnedGross = s.grossFor(after) - previousGross;
+        earnedHours = s.payFraction(after) * 8 - previousHours;
+      }
+    }, at: submittedAt);
+    if (!saved || !mounted) return;
+    final notes = [
+      if (result.locked) 'That day is settled, so the time couldn’t be added.',
+      if (result.afterMidnight > 0)
+        'Counted on the day you started, up to midnight.',
+      if (result.capped) 'A day holds at most 1,440 minutes.',
+    ];
+    if (notes.isNotEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(notes.join(' '))));
+    }
+    if (result.locked) return;
+    final entry = data.entry(day);
+    if (entry == null) {
+      if (_roomShown) {
+        setState(() {
+          clockBag = bagFor(activity);
+          pendingComingHome = Clock.back(result.added);
+        });
+      }
+      return;
+    }
+    Future<void> recap() => showDialog<void>(
+      context: context,
+      builder: (_) => DailyRecapDialog(
+        progress: data.progressFor(entry),
+        summary: _daySummary(data, entry),
+        welcomeBack: data.welcomeBack(entry.day),
+        earnedGross: earnedGross,
+        earnedHours: earnedHours,
+        note: entry.note,
+        avatar: AvatarModel.fromMap(data.avatar),
+        reaction: reactionEvent > previousEvent
+            ? reaction
+            : AvatarReaction.neutral,
+      ),
+    );
+    if (!_roomShown) {
+      // The room is scrolled away: straight to the recap.
+      await recap();
+      return;
+    }
+    setState(() {
+      clockBag = bagFor(activity);
+      pendingComingHome = Clock.back(result.added);
+      _afterComingHome = recap;
+    });
+  }
+
+  Future<void> _cancelClock() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cancel this session?'),
+        content: const Text('Nothing is added for it.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep it'),
+          ),
+          FilledButton(
+            key: const ValueKey('clockCancelConfirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Cancel session'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) await _change((s) => s.cancelClock());
+  }
+
+  /// Forgot to clock out: asked once per open, nothing credited until the
+  /// user chooses.
+  Future<void> _askForgot() async {
+    if (repository == null || loadError != null || _forgotAsked) return;
+    if (!data.clockForgot(now) || !mounted) return;
+    _forgotAsked = true;
+    final choice = await showDialog<ForgotChoice>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => ForgotClockDialog(story: data, now: now),
+    );
+    if (!mounted || data.clock == null) return;
+    switch (choice) {
+      case ForgotChoice.now:
+        await _clockOut();
+      case ForgotChoice.endTime:
+        final end = await pickEndTime(context, data, now);
+        if (end == null || !mounted) {
+          _forgotAsked = false;
+          return;
+        }
+        await _clockOut(end: end);
+      case ForgotChoice.cancel:
+        await _change((s) => s.cancelClock());
+      case null:
+        break;
+    }
   }
 
   /// Checks one habit from the Today panel (saved at once).

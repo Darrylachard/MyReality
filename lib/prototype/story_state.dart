@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'activities.dart';
+import 'clock.dart';
 import 'daily_progress.dart';
 import 'homes.dart';
 import 'journey.dart';
@@ -327,6 +328,9 @@ class StoryState {
 
   /// Story-only: "Life happens" pause days (date key → reason).
   Map<String, String> pauses = {};
+
+  /// The open clock-in session, if any (only its start time is stored).
+  ClockSession? clock;
   Map<String, dynamic>? avatar;
 
   /// Life state (kept across Stories): reminder settings (see reminders.dart)
@@ -725,6 +729,7 @@ class StoryState {
     if (settledDay(d)) throw StateError('This day is settled and locked');
     if (pauses.containsKey(key)) throw StateError('Today is already paused');
     if (pausesLeft == 0) throw StateError('No pause days left this Story');
+    if (clock != null) throw StateError('You’re clocked in. Clock out first.');
     final e = entry(key);
     if (e?.legacy == true || progressFor(e, d).participated) {
       throw StateError('You already showed up today, so today counts');
@@ -911,12 +916,21 @@ class StoryState {
     String reason, {
     String? expectedDay,
   }) {
-    final d = dateOnly(now), key = dateKey(now);
-    if (expectedDay != null && key != expectedDay) {
+    if (expectedDay != null && dateKey(now) != expectedDay) {
       throw StateError(
         'The date changed. Reopen the form for today before saving.',
       );
     }
+    _writeDay(dateOnly(now), items, note, reason);
+  }
+
+  void _writeDay(
+    DateTime d,
+    Map<String, int> items,
+    String note,
+    String reason,
+  ) {
+    final key = dateKey(d);
     if (!scheduled(d)) {
       throw StateError('Effort can only be recorded on a plan day');
     }
@@ -962,6 +976,120 @@ class StoryState {
     );
   }
 
+  /// Clock in on a timed activity planned today. Only the start time is
+  /// stored; one activity at a time.
+  void clockIn(DateTime now, String activityId) {
+    final d = dateOnly(now), key = dateKey(now);
+    if (clock != null) throw StateError('You’re already clocked in');
+    if (!started || ended(now) || !scheduled(d)) {
+      throw StateError('You can clock in on a plan day');
+    }
+    if (settledDay(d)) throw StateError('This day is settled and locked');
+    if (pauses.containsKey(key)) {
+      throw StateError('Today is paused. Undo the pause to clock in.');
+    }
+    if (entry(key)?.legacy == true) {
+      throw StateError('Today’s legacy check-in has already been paid');
+    }
+    final a = planOn(d).items.where((a) => a.id == activityId && a.timed);
+    if (a.isEmpty) throw StateError('Pick a timed activity planned today');
+    clock = ClockSession(
+      activityId,
+      DateTime(now.year, now.month, now.day, now.hour, now.minute, now.second),
+    );
+  }
+
+  /// The activity of the open session (null if none or it was removed).
+  Activity? get clockActivity {
+    final c = clock;
+    if (c == null) return null;
+    for (final a in activities) {
+      if (a.id == c.activity) return a;
+    }
+    return null;
+  }
+
+  /// The open session's target: the activity's minutes (60 if unknown).
+  int get clockTarget => math.max(15, clockActivity?.minutes ?? 60);
+
+  /// Ask before crediting: open longer than the target × 3, or past midnight.
+  bool clockForgot(DateTime now) {
+    final c = clock;
+    if (c == null) return false;
+    return Clock.minutesBetween(c.start, now) >
+            clockTarget * Clock.forgotFactor ||
+        dateOnly(now).isAfter(dateOnly(c.start));
+  }
+
+  /// Clock out at [end] (default [now]). The minutes are added to the start
+  /// day's total for the activity, under the usual rules: time after
+  /// midnight doesn't count, the day holds at most 1,440 minutes, and a
+  /// settled day stays locked (the session is closed with nothing added).
+  ClockResult clockOut(DateTime now, {DateTime? end}) {
+    final c = clock;
+    if (c == null) throw StateError('You’re not clocked in');
+    final stop = end ?? now;
+    if (stop.isBefore(c.start)) {
+      throw ArgumentError('The end time is before you clocked in');
+    }
+    if (stop.isAfter(now)) {
+      throw ArgumentError('The end time can’t be later than now');
+    }
+    final d = dateOnly(c.start), key = dateKey(d);
+    final midnight = addDays(d, 1);
+    final credited = stop.isAfter(midnight) ? midnight : stop;
+    final minutes = Clock.minutesBetween(c.start, credited);
+    final late = Clock.minutesBetween(credited, stop);
+    final previous = entry(key);
+    final before = doneIn(previous);
+    final old = before[c.activity] ?? 0;
+    final plan = planOn(d);
+    final planned = plan.items.any((a) => a.id == c.activity && a.timed);
+    if (!planned ||
+        settledDay(d) ||
+        pauses.containsKey(key) ||
+        previous?.legacy == true) {
+      clock = null;
+      return ClockResult(day: key, added: 0, total: old, locked: true);
+    }
+    final room = DailyProgress.maximumDailyMinutes - plan.timedMinutes(before);
+    final added = math.max(0, math.min(minutes, room));
+    clock = null;
+    if (added > 0) {
+      _writeDay(
+        d,
+        {...before, c.activity: old + added},
+        previous?.note ?? '',
+        previous?.reason ?? '',
+      );
+    }
+    return ClockResult(
+      day: key,
+      added: added,
+      total: old + added,
+      afterMidnight: late,
+      capped: added < minutes,
+    );
+  }
+
+  /// Closes the open session without adding anything.
+  void cancelClock() {
+    if (clock == null) throw StateError('You’re not clocked in');
+    clock = null;
+  }
+
+  /// A session started in [period]..[end) less than a day ago holds that
+  /// period's payroll until it's clocked out (so a Sunday-evening session
+  /// isn't locked out by Monday's settlement).
+  bool _clockHolds(DateTime period, DateTime end, DateTime now) {
+    final c = clock;
+    if (c == null) return false;
+    final d = dateOnly(c.start);
+    return !d.isBefore(period) &&
+        d.isBefore(end) &&
+        now.difference(c.start) < const Duration(hours: 24);
+  }
+
   DateTime get nextPayday {
     var period = addDays(startDate, 1 - startDate.weekday);
     while (stubs.any((p) => p.periodStart == dateKey(period))) {
@@ -985,6 +1113,7 @@ class StoryState {
           stubs.any((p) => p.periodStart == dateKey(period))) {
         continue;
       }
+      if (_clockHolds(period, end, now)) continue;
       final entries = work
           .where(
             (e) =>
@@ -1305,6 +1434,7 @@ class StoryState {
     if (!started || !ended(now)) {
       throw StateError('Finish this Story before starting the next one');
     }
+    if (clock != null) throw StateError('You’re clocked in. Clock out first.');
     final finish = finishDate;
     history.add(
       PastStory({
@@ -1608,6 +1738,8 @@ class StoryState {
     'journeyFrom': journeyFromRung,
     'journeyAck': journeyAck,
     'days': storyDays,
+    // Added Dec 12 2026 (clock in); optional on load.
+    'clock': clock?.toMap(),
   };
   factory StoryState.fromMap(Map m) {
     if (m['version'] != 1) throw StateError('Unsupported saved Story version');
@@ -1637,6 +1769,7 @@ class StoryState {
       ..journeyFromRung = (m['journeyFrom'] as int?) ?? 0
       ..journeyAck = (m['journeyAck'] as bool?) ?? false
       ..storyDays = (m['days'] as int?) ?? 21
+      ..clock = ClockSession.fromMap(m['clock'])
       ..start = m['start']
       ..title = m['title']
       ..why = m['why']

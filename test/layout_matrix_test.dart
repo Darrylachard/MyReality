@@ -1197,4 +1197,98 @@ void main() {
     }
     expect(failures, isEmpty, reason: failures.join('\n'));
   });
+
+  testWidgets('clock in / clock out screens lay out (session 12)', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final failures = <String>[];
+    final box = Hive.box<dynamic>('account');
+    for (final c in _cases) {
+      void check(String where) {
+        final error = tester.takeException();
+        if (error != null) {
+          failures.add('$where — $c: ${error.toString().split('\n').first}');
+        }
+      }
+
+      Future<void> tapKey(String key) async {
+        final f = find.byKey(ValueKey(key));
+        await tester.fling(
+          find.byType(Scrollable).first,
+          const Offset(0, 3000),
+          5000,
+        );
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          f,
+          200,
+          scrollable: find.byType(Scrollable).first,
+          maxScrolls: 200,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> open(String name, String label) async {
+        final f = debugFixture(name)!;
+        await box.clear();
+        await box.put(StoryRepository.key, f.story.toMap());
+        failures.addAll(
+          await pumpCase(tester, c, PrototypePage(now: () => f.now), label),
+        );
+      }
+
+      // Clock in from the Today panel: the banner replaces the button.
+      await open('clock_ready', 'Clock in');
+      await scrollThrough(tester, check, 'Clock in');
+      await tapKey('clockIn:gym');
+      check('Clocked in');
+      await tester.fling(
+        find.byType(Scrollable).first,
+        const Offset(0, 3000),
+        5000,
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('clockBanner')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 200,
+      );
+      expect(find.byKey(const ValueKey('clockIn:gym')), findsNothing);
+      await scrollThrough(tester, check, 'Clocked in');
+      await tester.pumpWidget(const SizedBox());
+
+      // Clock out after 42 minutes: coming home, then the recap.
+      await open('clock_away', 'At the gym');
+      await tapKey('clockOut');
+      check('Clock out recap');
+      expect(find.byType(AlertDialog), findsOneWidget, reason: '$c recap');
+      Navigator.of(tester.element(find.byType(AlertDialog).last)).pop();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+
+      // Forgot to clock out: asked on open; the real end time picker.
+      await open('clock_forgot', 'Forgot to clock out');
+      expect(find.byKey(const ValueKey('forgotClock')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('forgotEndTime')));
+      await tester.pumpAndSettle();
+      check('End time picker');
+      await tester.tap(find.text('Cancel').last);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox());
+
+      // Past midnight: the explanation line, then Clock out now.
+      await open('clock_midnight', 'Forgot past midnight');
+      expect(find.textContaining('up to midnight'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('forgotNow')));
+      await tester.pumpAndSettle();
+      check('Midnight recap');
+      await tester.pumpWidget(const SizedBox());
+    }
+    expect(failures, isEmpty, reason: failures.join('\n'));
+  });
 }

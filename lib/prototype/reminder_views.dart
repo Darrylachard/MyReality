@@ -107,6 +107,16 @@ class ReminderSettingsPanel extends StatelessWidget {
                     _pick(context, s.quietEnd, (m) => s.copyWith(quietEnd: m)),
                 const ValueKey('quietEnd'),
               ),
+              SwitchListTile(
+                key: const ValueKey('clockNudgeSwitch'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('“Still clocked in?”'),
+                subtitle: const Text('If a session runs twice its target.'),
+                value: s.clockNudge,
+                onChanged: busy
+                    ? null
+                    : (on) => onChanged(s.copyWith(clockNudge: on)),
+              ),
               const Text(
                 'Goes quiet if you’re away a while. Paused days: no reminders.',
                 style: TextStyle(color: RealityTheme.muted),

@@ -11,6 +11,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'clock.dart';
 import 'homes.dart';
 import 'pace.dart';
 import 'reminder_lines.dart';
@@ -22,7 +23,11 @@ class ReminderSettings {
     this.minuteOfDay = 19 * 60,
     this.quietStart = 22 * 60,
     this.quietEnd = 8 * 60,
+    this.clockNudge = true,
   });
+
+  /// "Still clocked in?" after the target × 2 (optional, on by default).
+  final bool clockNudge;
 
   final bool enabled;
 
@@ -37,11 +42,13 @@ class ReminderSettings {
     int? minuteOfDay,
     int? quietStart,
     int? quietEnd,
+    bool? clockNudge,
   }) => ReminderSettings(
     enabled: enabled ?? this.enabled,
     minuteOfDay: minuteOfDay ?? this.minuteOfDay,
     quietStart: quietStart ?? this.quietStart,
     quietEnd: quietEnd ?? this.quietEnd,
+    clockNudge: clockNudge ?? this.clockNudge,
   );
 
   bool quiet(int minute) => quietStart == quietEnd
@@ -63,6 +70,7 @@ class ReminderSettings {
     'minute': minuteOfDay,
     'quietStart': quietStart,
     'quietEnd': quietEnd,
+    'clockNudge': clockNudge,
   };
 
   factory ReminderSettings.fromMap(Map? m) => m == null
@@ -72,6 +80,7 @@ class ReminderSettings {
           minuteOfDay: (m['minute'] as int?) ?? 19 * 60,
           quietStart: (m['quietStart'] as int?) ?? 22 * 60,
           quietEnd: (m['quietEnd'] as int?) ?? 8 * 60,
+          clockNudge: m['clockNudge'] != false,
         );
 
   @override
@@ -82,7 +91,7 @@ class ReminderSettings {
   int get hashCode => toMap().toString().hashCode;
 }
 
-enum NoticeKind { daily, lastCall, payday, pace }
+enum NoticeKind { daily, lastCall, payday, pace, clock }
 
 class PlannedNotice {
   const PlannedNotice(this.id, this.kind, this.at, this.title, this.body);
@@ -117,7 +126,9 @@ class ReminderPlanner {
         DateTime(day.year, day.month, day.day, m ~/ 60, m % 60);
 
     final days = <DateTime>[];
+    // Clocked in: no daily reminder today (they're already on it).
     final todayOpen =
+        s.clock == null &&
         s.scheduled(today) &&
         !s.paused(today) &&
         s.entry(dateKey(today)) == null &&
@@ -160,6 +171,8 @@ class ReminderPlanner {
     if (pay != null) notices.add(pay);
     final week = weekly(s, now, settings);
     if (week != null) notices.add(week);
+    final still = clockNudge(s, now, settings);
+    if (still != null) notices.add(still);
     notices.sort((a, b) => a.at.compareTo(b.at));
     return notices;
   }
@@ -278,6 +291,31 @@ class ReminderPlanner {
       at,
       s.homeInfo?.name ?? 'MyReality',
       pace.text,
+    );
+  }
+
+  /// "Still clocked in?" once the session reaches the target × 2 (skipped
+  /// if that lands in quiet hours or has passed).
+  static PlannedNotice? clockNudge(
+    StoryState s,
+    DateTime now,
+    ReminderSettings settings,
+  ) {
+    final c = s.clock;
+    if (c == null || !settings.clockNudge) return null;
+    final at = c.start.add(
+      Duration(minutes: s.clockTarget * Clock.nudgeFactor),
+    );
+    if (!at.isAfter(now) || settings.quiet(at.hour * 60 + at.minute)) {
+      return null;
+    }
+    final a = s.clockActivity;
+    return PlannedNotice(
+      150,
+      NoticeKind.clock,
+      at,
+      a == null ? 'MyReality' : Clock.away(a),
+      ReminderLines.stillClockedIn,
     );
   }
 

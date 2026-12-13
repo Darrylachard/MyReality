@@ -7,6 +7,7 @@ import '../Avatar/avatar_3d_view.dart';
 import '../Avatar/avatar_model.dart';
 import '../Avatar/avatar_widget.dart';
 import '../prototype/life_scene.dart';
+import 'commute.dart';
 import 'home_scene.dart';
 import 'home_stage.dart';
 
@@ -32,7 +33,29 @@ class HomeRoom extends StatefulWidget {
     this.onDeliveryShown,
     this.dream = '',
     this.props = const [],
+    this.awayLabel,
+    this.headingOut,
+    this.onHeadingOutShown,
+    this.comingHome,
+    this.onComingHomeShown,
+    this.bag = 'items/gym_bag',
+    this.commute = CommuteClip.walk,
   });
+
+  /// Clocked in: "At the gym · 0:42". The room shows the character away.
+  final String? awayLabel;
+
+  /// Play heading out with this caption ("Off to the gym. Let’s go.").
+  final String? headingOut;
+  final VoidCallback? onHeadingOutShown;
+
+  /// Play coming home with this caption ("Back home. 52 minutes done.").
+  final String? comingHome;
+  final VoidCallback? onComingHomeShown;
+
+  /// What the character carries out (`assets/home3d/<bag>.glb`).
+  final String bag;
+  final CommuteClip commute;
 
   /// Activity props to show, most important first (see room_props.dart).
   final List<PropRequest> props;
@@ -74,6 +97,10 @@ class _HomeRoomState extends State<HomeRoom>
   bool _failed = false;
   bool _delivering = false;
   bool _movingIn = false;
+
+  /// The caption of the clock-in / clock-out moment playing now.
+  String? _moment;
+  bool _momentOut = false;
   late final AnimationController _moveIn = AnimationController(
     vsync: this,
     duration: Duration(milliseconds: (MoveInTimeline.total * 1000).round()),
@@ -105,6 +132,11 @@ class _HomeRoomState extends State<HomeRoom>
       if (widget.playMoveIn) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _moveInShown());
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _maybeHeadOut();
+        _maybeComeHome();
+      });
       return;
     }
     unawaited(_loadHome());
@@ -119,12 +151,19 @@ class _HomeRoomState extends State<HomeRoom>
         _stage = HomeStage(home, _dressing, initialDream: widget.dream)
           ..addListener(_stageChanged);
       });
+      _stage!
+        ..away = widget.awayLabel != null && widget.headingOut == null
+        ..preloadBag(widget.bag);
       _maybeDeliver();
       _maybeMoveIn();
+      _maybeHeadOut();
+      _maybeComeHome();
     } catch (e) {
       debugPrint('HomeRoom: no 3D home, showing 2D. $e');
       if (mounted) setState(() => _failed = true);
       if (widget.playMoveIn) _moveInShown();
+      if (widget.headingOut != null) widget.onHeadingOutShown?.call();
+      if (widget.comingHome != null) widget.onComingHomeShown?.call();
     }
   }
 
@@ -149,6 +188,73 @@ class _HomeRoomState extends State<HomeRoom>
     }
     if (widget.playMoveIn && !old.playMoveIn) _maybeMoveIn();
     if (widget.playDelivery && !old.playDelivery) _maybeDeliver();
+    if (widget.headingOut != null && old.headingOut == null) _maybeHeadOut();
+    if (widget.comingHome != null && old.comingHome == null) _maybeComeHome();
+    if (_moment == null) {
+      _stage?.away = widget.awayLabel != null;
+    }
+  }
+
+  bool get _reduced => MediaQuery.disableAnimationsOf(context);
+
+  /// Heading out (clock in). Reduced motion, 2D or no room: straight to
+  /// the room showing the character away.
+  void _maybeHeadOut() {
+    final caption = widget.headingOut;
+    if (caption == null || _moment != null) return;
+    final stage = _stage;
+    if (stage == null && _use3d) return; // starts once the room is ready
+    if (stage == null || _reduced) {
+      stage?.away = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => widget.onHeadingOutShown?.call(),
+      );
+      return;
+    }
+    setState(() {
+      _moment = caption;
+      _momentOut = true;
+    });
+    unawaited(
+      stage.playHeadingOut(
+        clip: widget.commute,
+        bag: widget.bag,
+        onDone: _momentShown,
+      ),
+    );
+  }
+
+  /// Coming home (clock out). Reduced motion, 2D or no room: the character
+  /// is simply back.
+  void _maybeComeHome() {
+    final caption = widget.comingHome;
+    if (caption == null || _moment != null) return;
+    final stage = _stage;
+    if (stage == null && _use3d) return;
+    if (stage == null || _reduced) {
+      stage?.away = false;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => widget.onComingHomeShown?.call(),
+      );
+      return;
+    }
+    setState(() {
+      _moment = caption;
+      _momentOut = false;
+    });
+    unawaited(stage.playComingHome(bag: widget.bag, onDone: _momentShown));
+  }
+
+  void _skipMoment() {
+    final stage = _stage;
+    if (stage == null) return;
+    _momentOut ? stage.skipHeadingOut() : stage.skipComingHome();
+  }
+
+  void _momentShown() {
+    final out = _momentOut;
+    if (mounted) setState(() => _moment = null);
+    out ? widget.onHeadingOutShown?.call() : widget.onComingHomeShown?.call();
   }
 
   void _maybeDeliver() {
@@ -214,6 +320,14 @@ class _HomeRoomState extends State<HomeRoom>
 
   @override
   void dispose() {
+    // A clock moment cut short (the room scrolled away) still counts as
+    // shown, so Home moves on to the recap.
+    if (_moment != null) {
+      final done = _momentOut
+          ? widget.onHeadingOutShown
+          : widget.onComingHomeShown;
+      WidgetsBinding.instance.addPostFrameCallback((_) => done?.call());
+    }
     _moveIn.dispose();
     _stage?.removeListener(_stageChanged);
     _stage?.dispose();
@@ -280,6 +394,8 @@ class _HomeRoomState extends State<HomeRoom>
       );
     }
     final away = _dressing.awayNote;
+    final moment = _moment;
+    final clockLabel = widget.awayLabel;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -333,7 +449,48 @@ class _HomeRoomState extends State<HomeRoom>
                       child: const Text('Skip'),
                     ),
                   ),
-                if (away && !_delivering && !_movingIn)
+                if (moment != null) ...[
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 12,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: _Bubble(
+                          moment,
+                          key: const ValueKey('clockMoment'),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: FilledButton.tonal(
+                      key: const ValueKey('skipClockMoment'),
+                      onPressed: _skipMoment,
+                      child: const Text('Skip'),
+                    ),
+                  ),
+                ],
+                if (clockLabel != null && moment == null)
+                  Positioned(
+                    left: 10,
+                    top: 10,
+                    right: 10,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: _Bubble(
+                        clockLabel,
+                        key: const ValueKey('awayChip'),
+                      ),
+                    ),
+                  ),
+                if (away &&
+                    !_delivering &&
+                    !_movingIn &&
+                    clockLabel == null &&
+                    moment == null)
                   Positioned(
                     left: 10,
                     top: 10,
@@ -369,6 +526,28 @@ class _HomeRoomState extends State<HomeRoom>
       ),
     );
   }
+}
+
+/// A short caption on the room view.
+class _Bubble extends StatelessWidget {
+  const _Bubble(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0xcc0f1b2d),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+    ),
+  );
 }
 
 /// The moving-in overlay: the new room fades in from dark with a short
