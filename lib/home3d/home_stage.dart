@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
-    show ValueNotifier, debugPrint, kReleaseMode;
+    show kDebugMode, ValueNotifier, debugPrint, kReleaseMode;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -705,6 +705,61 @@ class HomeStage extends Avatar3dStage {
       if (clip.mode == CommuteMode.bus) _vehicle('vehicles/bus_stop'),
       if (place != null) _loadPlace(place),
     ]);
+    _warmUp();
+  }
+
+  /// Frames left in the warm-up (session 14).
+  int _warming = 0;
+
+  /// Draws the street set (bus, bike, stop, shadows) once, shrunk to far
+  /// below a pixel in front of the room camera, so the GPU prepares it while
+  /// the clock-in card shows. Without this the first street frame stalled
+  /// 0.8-1.4 s on the emulator, holding the dip to dark.
+  void _warmUp() {
+    if (_scene == null || _trip != null || _warming > 0) return;
+    final cam = home.room.camera;
+    final ahead = cam.position + (cam.target - cam.position).normalized() * 0.6;
+    _streetRoot
+      ..localTransform = (vm.Matrix4.translation(ahead)
+        ..scaleByDouble(1e-5, 1e-5, 1e-5, 1))
+      ..visible = true;
+    // Vehicles wait hidden until their trip: show each for the warm-up.
+    for (final n in _streetRoot.children) {
+      _warmHidden[n] = n.visible;
+      n.visible = true;
+    }
+    // The backdrops the trip cuts to, sampled once by a speck of a plane.
+    for (final image in [_streetImage, ..._placeImages.values]) {
+      final speck =
+          Node(
+              name: 'home.warm',
+              mesh: Mesh(
+                PlaneGeometry(width: 1, depth: 1),
+                UnlitMaterial(colorTexture: image),
+              ),
+            )
+            ..localTransform = (vm.Matrix4.translation(ahead)
+              ..scaleByDouble(1e-4, 1e-4, 1e-4, 1));
+      _warmSpecks.add(speck);
+      _scene!.add(speck);
+    }
+    _warming = 3;
+  }
+
+  final _warmSpecks = <Node>[];
+  final _warmHidden = <Node, bool>{};
+
+  void _endWarmUp() {
+    _warming = 0;
+    for (final n in _warmSpecks) {
+      _scene?.remove(n);
+    }
+    _warmSpecks.clear();
+    _warmHidden.forEach((n, was) => n.visible = was);
+    _warmHidden.clear();
+    _streetRoot
+      ..localTransform = vm.Matrix4.identity()
+      ..visible = _shot == TripShot.street;
   }
 
   /// Plays heading out: grab the bag, out through the front door, the
@@ -812,6 +867,7 @@ class HomeStage extends Avatar3dStage {
 
   void _showShot(TripShot shot) {
     _shot = shot;
+    if (_warming > 0) _endWarmUp();
     if (_scene == null) return;
     _streetRoot.visible = shot == TripShot.street;
     _roomRoot.visible = shot == TripShot.room;
@@ -898,6 +954,7 @@ class HomeStage extends Avatar3dStage {
         turn = DeliveryTimeline.turnAt(next);
       }
     }
+    if (_warming > 0 && --_warming == 0) _endWarmUp();
     // A long frame (an item loading) never skips the clock moments.
     final step = math.min(dt, 0.1);
     _reducedMotion = reducedMotion;
@@ -905,6 +962,12 @@ class HomeStage extends Avatar3dStage {
     TripPose? pose;
     var carry = false;
     if (trip != null) {
+      if (kDebugMode && dt > 0.07) {
+        debugPrint(
+          'HomeStage: long frame ${(dt * 1000).round()} ms at '
+          't=${_tripT.toStringAsFixed(2)} ${trip.shotAt(_tripT).name}',
+        );
+      }
       _tripT += step * _debugTripSpeed;
       if (_tripT >= trip.total) {
         _finishTrip();
