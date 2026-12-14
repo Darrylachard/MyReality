@@ -154,9 +154,15 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         expect(
+          // Session 14: in Details (Clock in is the first screen's action).
           tester
-              .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Update today'),
+              .widget<ButtonStyleButton>(
+                find.ancestor(
+                  of: find.text('Update today'),
+                  matching: find.byWidgetPredicate(
+                    (w) => w is ButtonStyleButton,
+                  ),
+                ),
               )
               .onPressed,
           isNull,

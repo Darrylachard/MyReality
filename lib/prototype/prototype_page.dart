@@ -38,6 +38,8 @@ import 'goal_views.dart';
 import 'journey.dart';
 import 'raise_views.dart';
 import 'place_views.dart';
+import 'home_details.dart';
+import 'feedback.dart';
 import '../home3d/home_scene.dart' show HomeScene, HomeDressing, PropRequest;
 
 String dollars(int cents) =>
@@ -68,6 +70,9 @@ class _PrototypePageState extends State<PrototypePage>
   String? loadError;
   bool busy = false;
   int tab = 0;
+
+  /// Home's Details section (closed: the room, today's action, progress).
+  bool detailsOpen = HomeDetails.openByDefault;
   AvatarReaction reaction = AvatarReaction.neutral;
   int reactionEvent = 0;
   String? reactionCaption;
@@ -110,6 +115,13 @@ class _PrototypePageState extends State<PrototypePage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _load();
+    _startTimer();
+  }
+
+  /// The once-a-minute refresh (clock line, day change) runs only while the
+  /// app is on screen (session 14: no timers in the background).
+  void _startTimer() {
+    timer?.cancel();
     timer = Timer.periodic(const Duration(minutes: 1), (_) => _refresh());
   }
 
@@ -164,7 +176,13 @@ class _PrototypePageState extends State<PrototypePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      timer?.cancel();
+      timer = null;
+    }
     if (state == AppLifecycleState.resumed) {
+      _startTimer();
       _refresh();
       _askForgot();
       // Opening the app restarts the reminder back-off.
@@ -299,7 +317,7 @@ class _PrototypePageState extends State<PrototypePage>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('myReality'),
+        title: const Text('MyReality'),
         actions: [
           if (repository != null && loadError == null)
             IconButton(
@@ -432,116 +450,179 @@ class _PrototypePageState extends State<PrototypePage>
           ),
         ])
       else ...[
-        if (!ended)
-          panel(
-            data.scheduled(dateOnly(now))
-                ? 'Today'
-                : now.isBefore(data.startDate)
-                ? 'Your Story starts ${shortDate(data.startDate)}'
-                : 'Planned rest',
-            [
-              if (data.scheduled(dateOnly(now)))
-                ..._today(today)
-              else
-                const Text('Rest day'),
-            ],
-          ),
-        DreamCard(
-          dream: data.dream,
-          reward: data.dreamReward,
-          journey: data.journeyStart == null ? null : journeyLine(data, now),
-          pace: Pace.of(data, now),
-          onEdit: busy ? null : _editDream,
-        ),
-        _propsCard(),
-        panel(ended ? 'Cycle Complete' : data.title, [
-          Text(
-            '${shortDate(data.startDate)} – ${shortDate(data.lastDate)} · Review ${shortDate(data.finishDate)}',
-          ),
-          const SizedBox(height: 10),
-          LinearProgressIndicator(
-            value:
-                ((dateOnly(now).difference(data.startDate).inHours / 24) /
-                        data.storyDays)
-                    .clamp(0.0, 1.0),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            ended
-                ? 'Cycle finished'
-                : '${data.scheduledDays.where((d) => !d.isBefore(dateOnly(now))).length} plan days left',
-          ),
-          line(
-            'Recorded effort',
-            '${data.work.fold<int>(0, (sum, entry) => sum + entry.minutes)} minutes',
-          ),
-          if (data.activities.any((a) => !a.timed))
-            line(
-              'Habits done',
-              '${data.work.fold<int>(0, (n, e) => n + data.planOn(DateTime.parse(e.day)).habitsDone(data.doneIn(e)))}',
-            ),
-          TextButton.icon(
-            onPressed: _openTimeline,
-            icon: const Icon(Icons.history),
-            label: const Text('View History'),
-          ),
-          line('Progress', '${(data.consistency(now) * 100).round()}%'),
-          line(
-            'Showed up',
-            '${data.participationDays(now)} / ${data.dueDays(now).length} due days',
-          ),
-          _streakLine(),
-          line(
-            'Goals met',
-            '${data.targetMetDays} / ${data.scheduledDays.length}',
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('I finished what I set out to do'),
-            subtitle: Text(data.deliverable),
-
-            value: data.deliverableDone,
-            onChanged: busy
-                ? null
-                : (v) => _change((s) => s.deliverableDone = v!),
-          ),
-          if (data.why.isNotEmpty) Text('Your why: “${data.why}”'),
-        ]),
         if (ended)
-          panel('Cycle results', [
-            line('Longest streak', '${data.longestStreak} days'),
-            line(
-              'Net pay earned',
-              dollars(data.stubs.fold(0, (n, p) => n + p.net)),
+          _cycleResults()
+        else if (data.clock == null)
+          _todayCard(today),
+        HomeDetails(
+          open: detailsOpen,
+          onToggle: () => setState(() => detailsOpen = !detailsOpen),
+          children: [
+            if (!ended && data.scheduled(dateOnly(now)) && !data.paused(now))
+              panel('Today’s plan', _today(today)),
+            DreamCard(
+              dream: data.dream,
+              reward: data.dreamReward,
+              journey: data.journeyStart == null
+                  ? null
+                  : journeyLine(data, now),
+              pace: Pace.of(data, now),
+              onEdit: busy ? null : _editDream,
             ),
-            line('Saved toward your reward', dollars(data.savings)),
-            Text(
-              data.deliverableDone
-                  ? 'You finished what you set out to do.'
-                  : 'Not finished yet. It still counts.',
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'Your home, money and things carry over.',
-              style: const TextStyle(color: RealityTheme.muted),
-            ),
-            const SizedBox(height: 10),
-            FilledButton(
-              key: const ValueKey('startNext'),
-              onPressed: busy ? null : _begin,
-              child: Text('Start Story #${data.storyNumber + 1}'),
-            ),
-          ]),
-        _workHistory(),
+            _propsCard(),
+            panel(ended ? 'Cycle Complete' : data.title, [
+              Text(
+                '${shortDate(data.startDate)} – ${shortDate(data.lastDate)} · Review ${shortDate(data.finishDate)}',
+              ),
+              const SizedBox(height: 10),
+              LinearProgressIndicator(
+                value:
+                    ((dateOnly(now).difference(data.startDate).inHours / 24) /
+                            data.storyDays)
+                        .clamp(0.0, 1.0),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                ended
+                    ? 'Cycle finished'
+                    : '${data.scheduledDays.where((d) => !d.isBefore(dateOnly(now))).length} plan days left',
+              ),
+              line(
+                'Recorded effort',
+                '${data.work.fold<int>(0, (sum, entry) => sum + entry.minutes)} minutes',
+              ),
+              if (data.activities.any((a) => !a.timed))
+                line(
+                  'Habits done',
+                  '${data.work.fold<int>(0, (n, e) => n + data.planOn(DateTime.parse(e.day)).habitsDone(data.doneIn(e)))}',
+                ),
+              TextButton.icon(
+                onPressed: _openTimeline,
+                icon: const Icon(Icons.history),
+                label: const Text('View History'),
+              ),
+              line('Progress', '${(data.consistency(now) * 100).round()}%'),
+              line(
+                'Showed up',
+                '${data.participationDays(now)} / ${data.dueDays(now).length} due days',
+              ),
+              _streakLine(),
+              line(
+                'Goals met',
+                '${data.targetMetDays} / ${data.scheduledDays.length}',
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('I finished what I set out to do'),
+                subtitle: Text(data.deliverable),
+
+                value: data.deliverableDone,
+                onChanged: busy
+                    ? null
+                    : (v) => _change((s) => s.deliverableDone = v!),
+              ),
+              if (data.why.isNotEmpty) Text('Your why: “${data.why}”'),
+            ]),
+            _workHistory(),
+          ],
+        ),
       ],
       if (!data.started) _scene(),
+    ]);
+  }
+
+  /// The finished Story's results and the way on (outside Details).
+  Widget _cycleResults() => panel('Cycle results', [
+    line('Longest streak', '${data.longestStreak} days'),
+    line('Net pay earned', dollars(data.stubs.fold(0, (n, p) => n + p.net))),
+    line('Saved toward your reward', dollars(data.savings)),
+    Text(
+      data.deliverableDone
+          ? 'You finished what you set out to do.'
+          : 'Not finished yet. It still counts.',
+    ),
+    const SizedBox(height: 14),
+    const Text(
+      'Your home, money and things carry over.',
+      style: TextStyle(color: RealityTheme.muted),
+    ),
+    const SizedBox(height: 10),
+    FilledButton(
+      key: const ValueKey('startNext'),
+      onPressed: busy ? null : _begin,
+      child: Text('Start Story #${data.storyNumber + 1}'),
+    ),
+  ]);
+
+  /// Today's one action on the first screen: clock in to the first timed
+  /// activity, else record. Null when today has nothing to do.
+  Activity? get _primaryClockIn {
+    final day = dateOnly(now);
+    if (data.clock != null || !data.scheduled(day) || data.paused(now)) {
+      return null;
+    }
+    final progress = data.progressFor(data.entry(dateKey(now)), day);
+    if (progress.targetMet) return null;
+    final timed = data.planOn(day).timedItems;
+    return timed.isEmpty ? null : timed.first;
+  }
+
+  /// The first screen's card: one progress line and one action.
+  Widget _todayCard(WorkEntry? today) {
+    final day = dateOnly(now);
+    if (!data.scheduled(day)) {
+      return panel(
+        now.isBefore(data.startDate)
+            ? 'Your Story starts ${shortDate(data.startDate)}'
+            : 'Planned rest',
+        const [Text('Rest day')],
+      );
+    }
+    if (data.paused(now)) return panel('Today', _today(today));
+    final progress = data.progressFor(today, day);
+    final locked = busy || data.settledDay(now) || today?.legacy == true;
+    final clockIn = _primaryClockIn;
+    return panel('Today', [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              progress.state.label,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${progress.completionPercent}%',
+            style: const TextStyle(color: RealityTheme.muted),
+          ),
+        ],
+      ),
+      const SizedBox(height: 10),
+      LinearProgressIndicator(value: progress.completion),
+      const SizedBox(height: 16),
+      SizedBox(
+        width: double.infinity,
+        child: clockIn != null
+            ? FilledButton.icon(
+                key: ValueKey('clockIn:${clockIn.id}'),
+                onPressed: locked ? null : () => _clockIn(clockIn),
+                icon: const Icon(Icons.timer_outlined),
+                label: Text(Clock.button(clockIn)),
+              )
+            : FilledButton(
+                key: const ValueKey('recordToday'),
+                onPressed: locked ? null : _record,
+                child: Text(today != null ? 'Update today' : 'Record today'),
+              ),
+      ),
     ]);
   }
 
   Widget _weekStrip() {
     final monday = dateOnly(now).subtract(Duration(days: now.weekday - 1));
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: List.generate(7, (i) {
@@ -568,10 +649,10 @@ class _PrototypePageState extends State<PrototypePage>
                     fontSize: 11,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 SizedBox(
-                  width: 32,
-                  height: 32,
+                  width: 30,
+                  height: 30,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -612,7 +693,7 @@ class _PrototypePageState extends State<PrototypePage>
         ? 'Good afternoon'
         : 'Good evening';
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 24),
+      padding: const EdgeInsets.only(top: 4, bottom: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -625,11 +706,11 @@ class _PrototypePageState extends State<PrototypePage>
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           Text(
             '$greeting.',
             style: const TextStyle(
-              fontSize: 30,
+              fontSize: 26,
               height: 1.2,
               fontWeight: FontWeight.w700,
               letterSpacing: -1,
@@ -667,11 +748,11 @@ class _PrototypePageState extends State<PrototypePage>
     final done = data.doneIn(today);
     final progress = data.progressFor(today, dateOnly(now));
     final locked = busy || data.settledDay(now) || today?.legacy == true;
+    // The first screen already has the progress line and one action
+    // (_todayCard); here are the items and the other actions.
+    final primary = _primaryClockIn;
+    final recordHere = data.clock != null || primary != null;
     return [
-      Text(
-        progress.state.label,
-        style: Theme.of(context).textTheme.titleMedium,
-      ),
       Text(
         '${progress.completionPercent}% of today’s plan'
         '${progress.participated
@@ -679,9 +760,8 @@ class _PrototypePageState extends State<PrototypePage>
             : plan.hasTimed
             ? ' · Show up: ${progress.showUpMinutes} min'
             : ''}',
+        style: const TextStyle(color: RealityTheme.muted),
       ),
-      const SizedBox(height: 10),
-      LinearProgressIndicator(value: progress.completion),
       const SizedBox(height: 6),
       for (final a in plan.items)
         _todayRow(
@@ -706,16 +786,19 @@ class _PrototypePageState extends State<PrototypePage>
         children: [
           if (data.clock == null)
             for (final a in plan.timedItems)
-              FilledButton.tonalIcon(
-                key: ValueKey('clockIn:${a.id}'),
-                onPressed: locked ? null : () => _clockIn(a),
-                icon: const Icon(Icons.timer_outlined),
-                label: Text(Clock.button(a)),
-              ),
-          FilledButton(
-            onPressed: locked ? null : _record,
-            child: Text(today != null ? 'Update today' : 'Record today'),
-          ),
+              if (a.id != primary?.id)
+                FilledButton.tonalIcon(
+                  key: ValueKey('clockIn:${a.id}'),
+                  onPressed: locked ? null : () => _clockIn(a),
+                  icon: const Icon(Icons.timer_outlined),
+                  label: Text(Clock.button(a)),
+                ),
+          if (recordHere)
+            OutlinedButton(
+              key: const ValueKey('recordToday'),
+              onPressed: locked ? null : _record,
+              child: Text(today != null ? 'Update today' : 'Record today'),
+            ),
           OutlinedButton(
             onPressed: locked || progress.targetMet || data.clock != null
                 ? null
@@ -954,7 +1037,7 @@ class _PrototypePageState extends State<PrototypePage>
             ? 'A space you earned.'
             : data.owned.contains('workspace')
             ? 'Room to grow.'
-            : 'Your space'),
+            : null),
   );
   Widget shop() => ShopView(
     data: data,
@@ -1015,7 +1098,10 @@ class _PrototypePageState extends State<PrototypePage>
               'Dates',
               '${shortDate(s.startDate)} – ${shortDate(s.lastDate)}',
             ),
-            line('Finished what I set out to do', p.deliverableDone ? 'Yes' : 'Not yet'),
+            line(
+              'Finished what I set out to do',
+              p.deliverableDone ? 'Yes' : 'Not yet',
+            ),
             line('Progress', '${(p.progress * 100).round()}%'),
             line('Goals met', '${p.targetMet} / ${p.scheduled}'),
             line('Longest streak', '${s.longestStreak} days'),
@@ -1268,6 +1354,27 @@ class _PrototypePageState extends State<PrototypePage>
         ),
       ],
     ),
+    panel('About', [
+      line('Version', AppInfo.line),
+      const Text(
+        'Everything stays on your phone.',
+        style: TextStyle(color: RealityTheme.muted),
+      ),
+      const SizedBox(height: 10),
+      FilledButton.tonalIcon(
+        key: const ValueKey('sendFeedback'),
+        onPressed: () async {
+          final shared = await FeedbackSender.send();
+          if (!shared && mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Feedback note copied')),
+            );
+          }
+        },
+        icon: const Icon(Icons.chat_bubble_outline),
+        label: const Text('Send feedback'),
+      ),
+    ]),
   ]);
 
   Future<void> _editDream() async {
@@ -1504,9 +1611,7 @@ class _PrototypePageState extends State<PrototypePage>
       // straight to the recap.
       if (activity?.place == Place.home) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(Clock.back(result.added, place: Place.home)),
-          ),
+          SnackBar(content: Text(Clock.back(result.added, place: Place.home))),
         );
       }
       await recap();

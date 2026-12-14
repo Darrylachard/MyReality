@@ -243,8 +243,11 @@ void main() {
         Hive.box<dynamic>('account').get(StoryRepository.key),
       );
       expect(saved().pauses, {'2026-11-03': 'Overwhelmed'});
-      await tester.ensureVisible(
-        find.text('Paused · Overwhelmed', skipOffstage: false),
+      // The paused day shows on the Today card, above Details.
+      await tester.scrollUntilVisible(
+        find.text('Paused · Overwhelmed'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
       expect(find.text('Paused · Overwhelmed'), findsOneWidget);
@@ -252,6 +255,11 @@ void main() {
       await tester.tap(find.text('Undo pause'));
       await tester.pumpAndSettle();
       expect(saved().pauses, isEmpty);
+      await tester.scrollUntilVisible(
+        find.text('Record today'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Record today'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });

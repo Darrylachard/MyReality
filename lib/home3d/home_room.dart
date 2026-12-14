@@ -29,7 +29,7 @@ class HomeRoom extends StatefulWidget {
     this.customized = false,
     this.reaction = AvatarReaction.neutral,
     this.event = 0,
-    this.caption = 'Your space',
+    this.caption,
     this.playDelivery = false,
     this.onDeliveryShown,
     this.dream = '',
@@ -85,7 +85,9 @@ class HomeRoom extends StatefulWidget {
   final bool customized;
   final AvatarReaction reaction;
   final int event;
-  final String caption;
+
+  /// A line under the room (null: none; the room speaks for itself).
+  final String? caption;
 
   /// Play the takeout delivery once the room is ready (motion allowed).
   final bool playDelivery;
@@ -172,6 +174,19 @@ class _HomeRoomState extends State<HomeRoom>
             !widget.workingAtHome
         ..working = widget.workingAtHome
         ..preloadBag(widget.bag);
+      // Once the room has settled, load what a trip needs (vehicle, stop,
+      // the place's backdrop) so the first clock-in doesn't stutter.
+      final stage = _stage!;
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (!mounted || !identical(stage, _stage) || _reduced) return;
+        unawaited(
+          stage.preloadTrip(
+            clip: widget.commute,
+            bag: widget.bag,
+            place: widget.place,
+          ),
+        );
+      });
       _maybeDeliver();
       _maybeMoveIn();
       _maybeHeadOut();
@@ -366,6 +381,14 @@ class _HomeRoomState extends State<HomeRoom>
     super.dispose();
   }
 
+  /// The room's rendered backdrop, shown until the 3D scene is ready.
+  Widget _still(String homeId) => Image.asset(
+    'assets/home3d/$homeId/room.jpg',
+    key: const ValueKey('roomStill'),
+    fit: BoxFit.cover,
+    errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xff172840)),
+  );
+
   Widget _room2d() => LifeRoom2d(
     avatar: widget.avatar,
     owned: widget.owned,
@@ -400,7 +423,8 @@ class _HomeRoomState extends State<HomeRoom>
     if (!_use3d) {
       room = _room2d();
     } else if (home == null || stage == null) {
-      room = const ColoredBox(color: Color(0xff172840));
+      // A still of the room straight away, while the scene loads.
+      room = _still(HomeScene.resolve(widget.homeId));
     } else {
       room = Semantics(
         label: _label,
@@ -414,11 +438,7 @@ class _HomeRoomState extends State<HomeRoom>
               height: bounds.maxHeight,
               maxFrameRate: 30,
               stage: stage,
-              loading: Image.asset(
-                home.room.backdrop,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
+              loading: _still(home.id),
               fallback: _room2d(),
             ),
           ),
@@ -435,31 +455,6 @@ class _HomeRoomState extends State<HomeRoom>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 8, 8, 0),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              children: [
-                const Text(
-                  'YOUR SPACE',
-                  style: TextStyle(
-                    fontSize: 11,
-                    letterSpacing: 2,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: widget.onEdit,
-                  icon: const Icon(Icons.tune, size: 16),
-                  label: Text(
-                    widget.customized ? 'Edit avatar' : 'Create avatar',
-                  ),
-                ),
-              ],
-            ),
-          ),
           AspectRatio(
             // The renders are square; keep the view square so they line up.
             aspectRatio: _use3d ? 1.0 : 1.4,
@@ -467,6 +462,18 @@ class _HomeRoomState extends State<HomeRoom>
               fit: StackFit.expand,
               children: [
                 room,
+                if (stage != null)
+                  IgnorePointer(
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: stage.tripVeil,
+                      builder: (context, v, _) => v <= 0
+                          ? const SizedBox.shrink()
+                          : ColoredBox(
+                              color: const Color(0xff0b1424)
+                                  .withValues(alpha: v),
+                            ),
+                    ),
+                  ),
                 if (_movingIn && home != null)
                   _MoveInVeil(
                     animation: _moveIn,
@@ -520,6 +527,23 @@ class _HomeRoomState extends State<HomeRoom>
                       ),
                     ),
                   ),
+                if (moment == null && !_delivering && !_movingIn)
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: FilledButton.tonalIcon(
+                      key: const ValueKey('editAvatar'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xcc0f1b2d),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: widget.onEdit,
+                      icon: const Icon(Icons.tune, size: 16),
+                      label: Text(
+                        widget.customized ? 'Edit avatar' : 'Create avatar',
+                      ),
+                    ),
+                  ),
                 if (away &&
                     !_delivering &&
                     !_movingIn &&
@@ -549,13 +573,14 @@ class _HomeRoomState extends State<HomeRoom>
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
-            child: Text(
-              widget.caption,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+          if (widget.caption case final caption?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+              child: Text(
+                caption,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
             ),
-          ),
         ],
       ),
     );
