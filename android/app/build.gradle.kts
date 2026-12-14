@@ -1,9 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // Kotlin is built into AGP 9 (android.builtInKotlin=true), so no
     // kotlin-android plugin. The Flutter Gradle Plugin must come last.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release signing (session 14): Darryl's upload key lives outside the repo
+// (Documents/MyReality-keys); android/key.properties points at it and is
+// gitignored. Without that file, release builds fall back to the debug key.
+val keyProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val hasReleaseKey = keyProps.getProperty("storeFile")?.let { file(it).exists() } == true
 
 android {
     namespace = "com.darryl.myreality"
@@ -30,11 +41,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(keyProps.getProperty("storeFile"))
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
         }
     }
 }

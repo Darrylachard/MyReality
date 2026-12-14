@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- MyReality midnight navy (RealityTheme.background). -->
+    <color name="icon_background">#0B1426</color>
+    <color name="splash_background">#0B1426</color>
+</resources>

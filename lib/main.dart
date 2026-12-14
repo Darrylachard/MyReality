@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:flutter/foundation.dart' show kReleaseMode;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -10,6 +13,7 @@ import 'Avatar/avatar_model.dart';
 import 'Avatar/avatar_widget.dart';
 import 'account_progress.dart';
 import 'prototype/debug_fixtures.dart';
+import 'prototype/feedback.dart';
 import 'prototype/notification_scheduler.dart';
 import 'prototype/reminders.dart';
 import 'prototype/prototype_page.dart';
@@ -19,6 +23,23 @@ import 'design/reality_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Hive.initFlutter();
+  // Crash safety (session 14): keep the last error on the phone, show a calm
+  // screen instead of a broken one. The Story is only written by its own
+  // commands, so an error here never touches the save.
+  await ErrorLog.open();
+  final flutterError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    ErrorLog.record(details.exception, details.stack);
+    flutterError?.call(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    ErrorLog.record(error, stack);
+    return true;
+  };
+  if (kReleaseMode) {
+    ErrorWidget.builder = (details) =>
+        FriendlyError(details: '${details.exception}');
+  }
   final fixtureName = resolveFixtureName();
   final fixture = debugFixture(fixtureName);
   if (fixture != null) {
@@ -244,15 +265,13 @@ class HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_saving) return;
     final next = _account.purchase((price * 100).round());
     if (identical(next, _account)) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text("Not enough money")));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text("Not enough money")));
       return;
     }
     if (await _saveProgress(next) && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text("Purchased $title!")));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text("Purchased $title!")));
     }
   }
 
