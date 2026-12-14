@@ -170,24 +170,32 @@ Future<Texture2D>? _groundShadow;
 /// The soft studio environment (image-based light), shared by every view.
 Future<EnvironmentMap>? _studioEnvironment;
 
-/// Light levels. Each can be overridden at build time for side-by-side
-/// checks, e.g. `--dart-define=MR_LIGHT_RIM=0`.
+/// Light levels. Debug builds can override each at build time for
+/// side-by-side checks, e.g. `--dart-define=MR_LIGHT_RIM=0`; release builds
+/// always use the defaults.
 abstract final class _Lighting {
-  static final key =
-      double.tryParse(const String.fromEnvironment('MR_LIGHT_KEY')) ?? 2.6;
-  static final fill =
-      double.tryParse(const String.fromEnvironment('MR_LIGHT_FILL')) ?? 0.9;
-  static final rim =
-      double.tryParse(const String.fromEnvironment('MR_LIGHT_RIM')) ?? 1.8;
-  static final ambient =
-      double.tryParse(const String.fromEnvironment('MR_LIGHT_AMBIENT')) ?? 1.0;
+  static double _level(String define, double normal) =>
+      kReleaseMode ? normal : double.tryParse(define) ?? normal;
+
+  static final key = _level(const String.fromEnvironment('MR_LIGHT_KEY'), 2.6);
+  static final fill = _level(
+    const String.fromEnvironment('MR_LIGHT_FILL'),
+    0.9,
+  );
+  static final rim = _level(const String.fromEnvironment('MR_LIGHT_RIM'), 1.8);
+  static final ambient = _level(
+    const String.fromEnvironment('MR_LIGHT_AMBIENT'),
+    1.0,
+  );
 
   /// Light channels: the rim light uses its own, which the hair leaves out.
   static const rimChannels = 0x02;
   static const hairChannels = 0xFF & ~rimChannels;
 
-  static const groundShadow = !bool.fromEnvironment('MR_NO_GROUND_SHADOW');
-  static const studioEnvironment = !bool.fromEnvironment('MR_DEFAULT_ENV');
+  static const groundShadow =
+      kReleaseMode || !bool.fromEnvironment('MR_NO_GROUND_SHADOW');
+  static const studioEnvironment =
+      kReleaseMode || !bool.fromEnvironment('MR_DEFAULT_ENV');
 
   /// Debug builds only: `--dart-define=MR_DEBUG_FRAMING=face` turns the
   /// full-body camera into a face close-up (for checking the mouth and eyes).
