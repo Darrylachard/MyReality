@@ -60,6 +60,19 @@ class HomeDoor {
       : null;
 }
 
+/// Furniture the character walks around (a circle on the floor, app space).
+class HomeObstacle {
+  const HomeObstacle(this.center, this.radius);
+  final vm.Vector3 center;
+  final double radius;
+
+  static List<HomeObstacle> listFromJson(Object? m) => [
+    if (m is List)
+      for (final o in m.cast<Map<String, dynamic>>())
+        HomeObstacle(_v3(o['center']), (o['radius'] as num).toDouble()),
+  ];
+}
+
 /// Where the character sits to work at home (the desk chair).
 class HomeDesk {
   const HomeDesk(this.seat, this.lookAt);
@@ -132,7 +145,12 @@ class HomeScene {
     this.door,
     this.desk,
     this.route,
+    this.obstacles = const [],
   });
+
+  /// Low furniture in the walking area (a coffee table): room walks go
+  /// around it.
+  final List<HomeObstacle> obstacles;
 
   /// The front door the character walks out through (null: out of frame
   /// to the camera's right, for sets without one).
@@ -233,6 +251,7 @@ class HomeScene {
       door: HomeDoor.fromJson(m['door']),
       desk: HomeDesk.fromJson(m['desk']),
       route: StreetRoute.fromJson(street['route']),
+      obstacles: HomeObstacle.listFromJson(m['obstacles']),
     );
   }
 

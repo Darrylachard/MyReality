@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:vector_math/vector_math.dart' as vm;
 
-import '../Avatar/motions.dart' show CharacterMotion;
+import '../Avatar/motions.dart' show CharacterMotion, RootPath;
 import 'commute.dart';
 import 'home_scene.dart';
 import 'place_scene.dart';
@@ -142,6 +142,10 @@ class _Path {
     _key(t + d.length / speed, to, yaw: dir, motion: CharacterMotion.walk);
   }
 
+  /// Walks to [to], stepping around [obstacles] on the way.
+  void walkAround(vm.Vector3 to, double speed, List<HomeObstacle> obstacles) =>
+      walkPath([...TripPlan.detour(p, to, obstacles), to], speed);
+
   void walkPath(List<vm.Vector3> points, double speed) {
     for (final q in points) {
       walkTo(q, speed);
@@ -173,7 +177,61 @@ class _Path {
     if (until > t) hold(until - t);
   }
 
+  /// Plays a one-shot [motion] whose root follows [path] from here, facing
+  /// [yaw] (forward / up / left are the character's own).
+  void oneShot(CharacterMotion motion, RootPath path, double yaw) {
+    final from = p.clone(), start = t;
+    final fwd = vm.Vector3(math.sin(yaw), 0, -math.cos(yaw));
+    final left = vm.Vector3(math.cos(yaw), 0, math.sin(yaw));
+    final (f0, u0, l0) = path.at(0);
+    for (final (st, f, u, l) in path.samples.skip(1)) {
+      _key(
+        start + st,
+        from + fwd * (f - f0) + vm.Vector3(0, u - u0, 0) + left * (l - l0),
+        yaw: yaw,
+        motion: motion,
+      );
+    }
+  }
+
   TripTrack build() => TripTrack(keys);
+}
+
+double _smooth(double x) {
+  final c = x.clamp(0.0, 1.0);
+  return c * c * (3 - 2 * c);
+}
+
+/// Built-in root paths matching `make_motions_s14.py` (used when the
+/// motion file has none, and in tests).
+abstract final class TripPaths {
+  static const boardSeconds = 0.9, boardForward = 0.62, boardUp = 0.17;
+  static const mountSeconds = 1.1, mountSide = 0.42, mountBack = 0.10;
+
+  static final board = RootPath([
+    for (var i = 0; i < 10; i++)
+      (
+        boardSeconds * i / 9,
+        boardForward * _smooth((i / 9) / 0.92),
+        boardUp * _smooth(((i / 9) - 0.18) / 0.5),
+        0.0,
+      ),
+  ]);
+
+  static final mount = RootPath([
+    for (var i = 0; i < 10; i++)
+      (
+        mountSeconds * i / 9,
+        -mountBack * (1 - _smooth(((i / 9) - 0.3) / 0.5)),
+        0.0,
+        mountSide * (1 - _smooth(((i / 9) - 0.3) / 0.5)),
+      ),
+  ]);
+
+  static final dismount = RootPath([
+    for (final s in mount.samples.reversed)
+      (mountSeconds - s.$1, s.$2, s.$3, s.$4),
+  ]);
 }
 
 /// A clock-in or clock-out trip: which shot shows when, where the character
@@ -189,6 +247,9 @@ class TripPlan {
     this.busDoorOpen,
     this.carry,
     this.caption,
+    this.busKneel,
+    this.fadeIn = false,
+    this.fadeOut = false,
   });
 
   /// (start time, shot), in order.
@@ -212,18 +273,60 @@ class TripPlan {
   final (double, double)? caption;
   final double total;
 
-  static const walkSpeed = 1.65;
+  /// When the bus kneels (lowers to the kerb) while stopped.
+  final (double, double)? busKneel;
+
+  /// Whether the trip opens from dark / closes to dark (heading out ends
+  /// on the room with the character away).
+  final bool fadeIn, fadeOut;
+
+  /// Half the length of the dip to dark at each cut, in seconds.
+  static const dip = 0.16;
+
+  /// How dark the view is at [t] (0 clear .. 1 dark): a short dip at every
+  /// cut between shots, and the fades at the start and end.
+  double veilAt(double t) {
+    var v = 0.0;
+    for (final (start, _) in cuts.skip(1)) {
+      v = math.max(v, 1 - (t - start).abs() / dip);
+    }
+    if (fadeIn) v = math.max(v, 1 - t / (dip * 1.4));
+    if (fadeOut) v = math.max(v, 1 - (total - t) / dip);
+    return v.clamp(0.0, 1.0);
+  }
+
+  /// Bus lowered 0 (ride height) .. 1 (kneeling), 0.3 s each way.
+  double busKneelAt(double t) {
+    final w = busKneel;
+    if (w == null) return 0;
+    const k = 0.3;
+    if (t <= w.$1 || t >= w.$2 + k) return 0;
+    if (t < w.$1 + k) return _smooth((t - w.$1) / k);
+    if (t <= w.$2) return 1;
+    return 1 - _smooth((t - w.$2) / k);
+  }
+
+  static const walkSpeed = 1.45;
 
   /// Brisk, in the room (on the way out and back in).
-  static const roomSpeed = 1.9;
-  static const busDoorX = -4.9; // the bus's front door, from its centre
-  static const busHalfWidth = 1.28;
+  static const roomSpeed = 1.6;
+  static const busDoorX = -5.12; // the bus's front door, from its centre
+  static const busHalfWidth = 1.275;
 
-  /// Seated on the bike: the character's root relative to the bike.
-  static final rideSeat = vm.Vector3(0.18, -0.03, 0);
+  /// Inside the bus: how far in from the kerb-side wall they stand.
+  static const busAisle = 0.62;
 
-  /// Seated at the desk: the root drops this far below the seat height.
-  static const sitBelowSeat = 0.93;
+  /// The longest room walk in a trip: a longer way starts part-way along
+  /// (out: near the door; back: nearer the spot) so trips stay short.
+  static const roomOut = 1.2, roomBack = 2.0;
+
+  /// Seated on the bike: the character's root relative to the bike (the
+  /// session-14 bike has its origin under the saddle nose).
+  static final rideSeat = vm.Vector3(0, 0, 0);
+
+  /// Seated at the desk: the root sits this far below the seat height
+  /// (session 14 clips put the root on the seat).
+  static const sitBelowSeat = 0.0;
 
   TripShot shotAt(double t) {
     var shot = cuts.first.$2;
@@ -270,20 +373,6 @@ class TripPlan {
   /// The street points from the building door out to the pavement.
   static List<vm.Vector3> _outPath(StreetRoute r) => [...r.walkway.reversed];
 
-  static vm.Vector3 _boardPoint(StreetRoute r) {
-    final side = (r.stop.z - r.bus.z).sign;
-    return vm.Vector3(
-      r.bus.x + busDoorX,
-      r.stop.y,
-      r.bus.z + side * (busHalfWidth + 0.3),
-    );
-  }
-
-  static vm.Vector3 _mountPoint(StreetRoute r) {
-    final side = (r.door.z - r.bike.z).sign;
-    return vm.Vector3(r.bike.x + 0.15, r.bike.y, r.bike.z + side * 0.45);
-  }
-
   /// The tail of [path] that is [metres] long (the walk starts part-way
   /// along so the arrival shot stays short).
   static List<vm.Vector3> _tail(List<vm.Vector3> path, double metres) {
@@ -319,46 +408,94 @@ class TripPlan {
     return out;
   }
 
-  /// Clock in for an activity away from home: grab the bag, walk out
-  /// through the door, the street (walk, bus or bike), then arriving at
-  /// [place] (null: no arrival shot).
+  /// Where the character starts the room walk: on the line from the spot
+  /// toward [to], at most [most] metres from [to].
+  static vm.Vector3 _near(vm.Vector3 from, vm.Vector3 to, double most) {
+    final d = to - from
+      ..y = 0;
+    if (d.length <= most) return from.clone();
+    return to - d.normalized() * most;
+  }
+
+  /// Where the bus stops: its front door level with the stop.
+  static vm.Vector3 busStopAt(StreetRoute r) =>
+      vm.Vector3(r.stop.x - busDoorX, r.bus.y, r.bus.z);
+
+  /// Where the character stands (on the pavement) to step up into the bus.
+  static vm.Vector3 _boardStart(StreetRoute r) {
+    final side = (r.stop.z - r.bus.z).sign;
+    return vm.Vector3(
+      r.stop.x,
+      r.stop.y,
+      r.bus.z + side * (busHalfWidth + 0.3),
+    );
+  }
+
+  /// Inside the bus, a little way down the aisle from the door.
+  static vm.Vector3 _aisle(StreetRoute r, double back) {
+    final side = (r.stop.z - r.bus.z).sign;
+    return vm.Vector3(
+      r.stop.x + back,
+      r.stop.y + TripPaths.boardUp,
+      r.bus.z + side * (busHalfWidth - busAisle),
+    );
+  }
+
+  /// Facing from the kerb into the bus.
+  static double _intoBus(StreetRoute r) =>
+      TripTrack.yawAlong(vm.Vector3(0, 0, r.bus.z - r.stop.z));
+
+  /// The rider's root beside the bike before getting on.
+  static vm.Vector3 _mountStart(StreetRoute r, RootPath mount) {
+    final yaw = TripTrack.west;
+    final (f, _, l) = mount.at(0);
+    final fwd = vm.Vector3(math.sin(yaw), 0, -math.cos(yaw));
+    final left = vm.Vector3(math.cos(yaw), 0, math.sin(yaw));
+    return r.bike + rideSeat + fwd * f + left * l;
+  }
+
+  /// Clock in for an activity away from home: a few steps to the front
+  /// door with the bag, the street (walk, bus or bike), then arriving at
+  /// [place] (null: no arrival shot). About 5–6 s.
   static TripPlan headingOut({
     required HomeScene home,
     required CommuteClip clip,
     PlaceScene? place,
+    RootPath? board,
+    RootPath? mount,
   }) {
-    final face = _faceYaw(home);
-    final me = _Path(0, home.avatarPosition, face);
+    final boardPath = board ?? TripPaths.board;
+    final mountPath = mount ?? TripPaths.mount;
     final cuts = <(double, TripShot)>[(0, TripShot.room)];
-    me.hold(0.1);
     final door = home.door;
+    final exit = door?.inside ?? legacyExit(home);
+    final start = _near(home.avatarPosition, exit, roomOut);
+    final me = _Path(0, start, TripTrack.yawAlong(exit - start));
     (double, double)? doorOpen;
     if (door != null) {
-      me.walkTo(door.inside, roomSpeed);
-      final opens = me.t - 0.35;
-      // Through the doorway and a step into the hall, then out of sight.
+      me.walkAround(door.inside, roomSpeed, home.obstacles);
+      final opens = math.max(0.0, me.t - 0.35);
       me.walkTo(
         door.inside + (door.outside - door.inside) * 0.6,
         roomSpeed * 0.85,
       );
       me.hide();
       doorOpen = (opens, me.t + 0.25);
-      me.hold(0.2);
+      me.hold(0.12);
     } else {
-      me.walkTo(legacyExit(home), roomSpeed);
+      me.walkAround(exit, roomSpeed, home.obstacles);
       me.hide();
       me.hold(0.1);
     }
     final route = home.route;
     _Path? vehicle;
-    (double, double)? busDoors;
+    (double, double)? busDoors, kneel;
     if (route != null) {
       final s = me.t;
       cuts.add((s, TripShot.street));
       switch (clip.mode) {
         case CommuteMode.walk:
-          // Out of the building door and off along the pavement; the shot
-          // cuts away after a few steps.
+          // Out of the building door and off along the pavement.
           final out = [route.door, ..._outPath(route)];
           out.add(out.last + vm.Vector3(-clip.streetMetres, 0, 0));
           final walk = _head(out, clip.streetMetres);
@@ -366,42 +503,53 @@ class TripPlan {
           me.walkPath(walk.sublist(1), walkSpeed);
           me.hold(0.05, motion: CharacterMotion.walk);
         case CommuteMode.bus:
-          // Already at the stop (a cut), the bus pulls up, the doors open,
-          // they get on (the bus hides the kerb side) and it pulls away.
-          final roadYaw = TripTrack.yawAlong(
-            vm.Vector3(0, 0, route.bus.z - route.stop.z),
-          );
-          me.jump(route.stop, yaw: roadYaw);
-          final bus = _Path(s, route.bus + vm.Vector3(26, 0, 0), 0);
-          bus.drive(route.bus, 1.25, easeIn: false);
+          // The bus is pulling in as the shot opens; it kneels, the doors
+          // open, they step up and in, walk down the aisle, the doors
+          // close and it pulls away with them on board.
+          final into = _intoBus(route);
+          me.jump(route.stop, yaw: into);
+          final stopAt = busStopAt(route);
+          final bus = _Path(s, stopAt + vm.Vector3(11, 0, 0), 0);
+          bus.drive(stopAt, 0.8, easeIn: false);
           final arrived = bus.t;
-          me.wait(arrived + 0.15);
-          me.walkTo(_boardPoint(route), 1.3);
-          me.hide();
-          busDoors = (arrived + 0.05, me.t + 0.1);
-          bus.wait(me.t + 0.3);
-          bus.drive(route.bus - vm.Vector3(30, 0, 0), 1.5, easeIn: true);
-          me.wait(bus.t - 0.6);
+          final boardAt = _boardStart(route);
+          me.wait(arrived - 0.45);
+          me.walkTo(boardAt, 1.25);
+          me.turn(into, 0.15);
+          final doorsOpen = arrived + 0.12;
+          me.wait(doorsOpen + 0.15);
+          me.oneShot(CharacterMotion.board, boardPath, into);
+          final aboard = me.t;
+          // Down the aisle toward the back, then stand.
+          me.walkTo(_aisle(route, 0.6), 1.2);
+          me.hold(0.05);
+          busDoors = (doorsOpen, aboard + 0.1);
+          kneel = (arrived - 0.1, aboard + 0.25);
+          final go = aboard + 0.35;
+          bus.wait(go);
+          me.wait(go);
+          final inside = me.p - stopAt;
+          final yawIn = me.yaw;
+          bus.drive(stopAt - vm.Vector3(30, 0, 0), 1.3, easeIn: true);
+          // They ride along inside.
+          for (final k in bus.keys.where((k) => k.t > go)) {
+            if (k.t > go + 0.8) break;
+            me._key(k.t, k.position + inside, yaw: yawIn);
+          }
           vehicle = bus;
         case CommuteMode.bike:
-          // At the bike already (a cut): unlock, get on, ride off.
-          me.jump(_mountPoint(route), yaw: TripTrack.west);
-          me.hold(0.35);
+          // Beside the bike (a cut): get on, pedal off.
           final bike = _Path(s, route.bike, 0);
-          bike.wait(me.t + 0.15);
-          me.jump(
-            route.bike + rideSeat,
-            yaw: TripTrack.west,
-            motion: CharacterMotion.ride,
-          );
-          me.hold(0.15, motion: CharacterMotion.ride);
+          me.jump(_mountStart(route, mountPath), yaw: TripTrack.west);
+          me.hold(0.1);
+          me.oneShot(CharacterMotion.mount, mountPath, TripTrack.west);
+          me.hold(0.05, motion: CharacterMotion.ride);
           final go = me.t;
           bike.wait(go);
-          const ride = 1.8;
           final to = route.bike - vm.Vector3(clip.streetMetres, 0, 0);
-          bike.drive(to, ride, easeIn: true);
-          // The rider follows the bike key for key.
+          bike.drive(to, 1.9, easeIn: true);
           for (final k in bike.keys.where((k) => k.t > go)) {
+            if (k.t > go + 1.35) break;
             me._key(
               k.t,
               k.position + rideSeat,
@@ -416,11 +564,11 @@ class TripPlan {
     if (place != null && place.path.length >= 2) {
       final p = me.t;
       cuts.add((p, TripShot.place));
-      final walk = _tail(place.path, place.throughDoor ? 2.2 : 3.0);
+      final walk = _tail(place.path, place.throughDoor ? 1.5 : 2.0);
       me.jump(walk.first, yaw: TripTrack.yawAlong(walk[1] - walk.first));
       me.walkPath(walk.sublist(1), 1.4);
       me.hide();
-      me.hold(0.4);
+      me.hold(0.3);
       caption = (p, me.t);
     }
     return TripPlan._(
@@ -431,55 +579,65 @@ class TripPlan {
       vehicle: vehicle?.build(),
       roomDoorOpen: doorOpen,
       busDoorOpen: busDoors,
-      carry: (0.15, me.t),
+      busKneel: kneel,
+      carry: (0, me.t),
       caption: caption,
+      fadeIn: true,
+      fadeOut: true,
     );
   }
 
-  /// Clock out: back on the street (on foot, off the bus or on the bike),
-  /// in through the building door, then into the room with the bag, set it
-  /// down and turn to the camera.
+  /// Clock out: back on the street (on foot, off the bus or off the bike),
+  /// then in through the front door with the bag, set it down and turn to
+  /// the camera. About 3–4 s.
   static TripPlan comingHome({
     required HomeScene home,
     required CommuteClip clip,
+    RootPath? dismount,
   }) {
+    final off = dismount ?? TripPaths.dismount;
     final cuts = <(double, TripShot)>[];
     final route = home.route;
     _Path? vehicle;
-    (double, double)? busDoors;
+    (double, double)? busDoors, kneel;
     late _Path me;
     if (route != null) {
       cuts.add((0, TripShot.street));
       final inPath = [...route.walkway, route.door];
       switch (clip.mode) {
         case CommuteMode.walk:
-          // The last few steps along the pavement and in through the door.
           final full = [inPath.first + vm.Vector3(3.0, 0, 0), ...inPath];
-          final walk = _tail(full, 3.4);
+          final walk = _tail(full, 1.9);
           me = _Path(0, walk.first, TripTrack.yawAlong(walk[1] - walk.first));
           me.walkPath(walk.sublist(1), walkSpeed);
         case CommuteMode.bus:
-          final bus = _Path(0, route.bus + vm.Vector3(12, 0, 0), 0);
-          // The bus pulls in and away again; they're left walking home
-          // (the shot cuts once the bus has gone).
-          bus.drive(route.bus, 0.9, easeIn: false);
-          final arrived = bus.t;
-          final board = _boardPoint(route);
-          me = _Path(0, board, 0, visible: false);
-          me.wait(arrived + 0.3);
-          me.jump(board, yaw: TripTrack.yawAlong(inPath.first - board));
-          busDoors = (arrived + 0.05, arrived + 0.5);
-          bus.wait(arrived + 0.7);
-          bus.drive(route.bus - vm.Vector3(30, 0, 0), 1.3, easeIn: true);
-          final walk = _head([
-            board,
-            ...inPath,
-          ], walkSpeed * (bus.t + 0.4 - me.t));
+          // Stopped at the kerb, kneeling, doors open: they step down and
+          // off, and the bus pulls away behind them.
+          final stopAt = busStopAt(route);
+          final bus = _Path(0, stopAt, 0);
+          final inside = _aisle(route, 0.1);
+          final down = _boardStart(route);
+          final outYaw = TripTrack.yawAlong(down - inside);
+          me = _Path(0, inside, outYaw);
+          me.hold(0.1, motion: CharacterMotion.walk);
+          me._key(
+            me.t + 0.55,
+            vm.Vector3(down.x, down.y, down.z),
+            yaw: outYaw,
+            motion: CharacterMotion.walk,
+          );
+          final offAt = me.t;
+          final walk = _head([down, ...inPath], walkSpeed * 1.1);
           me.walkPath(walk.sublist(1), walkSpeed);
+          busDoors = (-1, offAt + 0.05);
+          kneel = (-1, offAt + 0.2);
+          bus.wait(offAt + 0.5);
+          bus.drive(stopAt - vm.Vector3(30, 0, 0), 1.3, easeIn: true);
+          me.wait(math.min(bus.t, offAt + 1.3));
           vehicle = bus;
         case CommuteMode.bike:
-          final bike = _Path(0, route.bike + vm.Vector3(9, 0, 0), 0);
-          bike.drive(route.bike, 1.3, easeIn: false);
+          final bike = _Path(0, route.bike + vm.Vector3(4, 0, 0), 0);
+          bike.drive(route.bike, 0.75, easeIn: false);
           me = _Path(0, bike.keys.first.position + rideSeat, TripTrack.west);
           for (final k in bike.keys.skip(1)) {
             me._key(
@@ -489,13 +647,12 @@ class TripPlan {
               motion: CharacterMotion.ride,
             );
           }
-          me.hold(0.15, motion: CharacterMotion.ride);
-          me.jump(_mountPoint(route), motion: CharacterMotion.idle);
-          me.hold(0.35);
+          me.oneShot(CharacterMotion.dismount, off, TripTrack.west);
+          me.hold(0.1);
           vehicle = bike;
       }
       me.hide();
-      me.hold(0.1);
+      me.hold(0.05);
     } else {
       me = _Path(0, home.avatarPosition, 0, visible: false);
     }
@@ -503,21 +660,21 @@ class TripPlan {
     cuts.add((r, TripShot.room));
     final door = home.door;
     (double, double)? doorOpen;
-    final from = door == null
-        ? legacyExit(home)
-        : door.inside + (door.outside - door.inside) * 0.6;
-    me.jump(
-      from,
-      yaw: TripTrack.yawAlong((door?.inside ?? home.avatarPosition) - from),
-    );
-    if (door != null) {
-      me.walkTo(door.inside, roomSpeed * 0.85);
-      doorOpen = (r, me.t + 0.3);
-    }
-    me.walkTo(home.avatarPosition, roomSpeed);
-    final setDown = me.t + 0.1;
-    me.turn(_faceYaw(home), 0.45);
-    me.hold(0.3);
+    final threshold = door?.inside ?? legacyExit(home);
+    // The last [roomBack] metres of the way in (around any furniture).
+    final way = [
+      threshold,
+      ...detour(threshold, home.avatarPosition, home.obstacles),
+      home.avatarPosition,
+    ];
+    final (from, rest) = _lastStretch(way, roomBack);
+    final atDoor = (from - threshold).length < 0.05;
+    me.jump(from, yaw: TripTrack.yawAlong(rest.first - from));
+    if (door != null && atDoor) doorOpen = (r, r + 0.45);
+    me.walkPath(rest, roomSpeed);
+    final setDown = me.t;
+    me.turn(_faceYaw(home), 0.35);
+    me.hold(0.15);
     return TripPlan._(
       cuts: cuts,
       me: me.build(),
@@ -526,6 +683,7 @@ class TripPlan {
       vehicle: vehicle?.build(),
       roomDoorOpen: doorOpen,
       busDoorOpen: busDoors,
+      busKneel: kneel,
       carry: (0, setDown),
     );
   }
@@ -539,7 +697,7 @@ class TripPlan {
     final behind =
         vm.Vector3(desk.seat.x, 0, desk.seat.z) +
         vm.Vector3(-math.sin(seatYaw), 0, math.cos(seatYaw)) * 0.35;
-    me.walkTo(behind, 1.3);
+    me.walkAround(behind, 1.3, home.obstacles);
     me.turn(seatYaw, 0.3);
     me._key(
       me.t + 0.5,
@@ -564,7 +722,7 @@ class TripPlan {
         vm.Vector3(desk.seat.x, 0, desk.seat.z) +
         vm.Vector3(-math.sin(seatYaw), 0, math.cos(seatYaw)) * 0.35;
     me._key(0.45, up, yaw: seatYaw);
-    me.walkTo(home.avatarPosition, 1.3);
+    me.walkAround(home.avatarPosition, 1.3, home.obstacles);
     me.turn(_faceYaw(home), 0.4);
     return TripPlan._(
       cuts: const [(0, TripShot.room)],
@@ -572,6 +730,64 @@ class TripPlan {
       mode: CommuteMode.walk,
       total: me.t,
     );
+  }
+
+  /// The point [most] metres before the end of polyline [way] (or its
+  /// start, if shorter) and the corners left to walk from there.
+  static (vm.Vector3, List<vm.Vector3>) _lastStretch(
+    List<vm.Vector3> way,
+    double most,
+  ) {
+    var left = most;
+    for (var i = way.length - 1; i > 0; i--) {
+      final seg = way[i] - way[i - 1];
+      final len = vm.Vector3(seg.x, 0, seg.z).length;
+      if (len >= left) {
+        return (way[i] - seg * (left / len), way.sublist(i));
+      }
+      left -= len;
+    }
+    return (way.first, way.sublist(1));
+  }
+
+  /// Clearance kept between the character's root and furniture.
+  static const clearance = 0.32;
+
+  /// Waypoints (not including [to]) that keep a straight walk from [from]
+  /// to [to] [clearance] clear of each obstacle, stepping out to the side
+  /// the line already passes on.
+  static List<vm.Vector3> detour(
+    vm.Vector3 from,
+    vm.Vector3 to,
+    List<HomeObstacle> obstacles,
+  ) {
+    final out = <vm.Vector3>[];
+    final a = vm.Vector3(from.x, 0, from.z), b = vm.Vector3(to.x, 0, to.z);
+    final ab = b - a;
+    final len2 = ab.length2;
+    if (len2 < 1e-6) return out;
+    for (final o in obstacles) {
+      final c = vm.Vector3(o.center.x, 0, o.center.z);
+      final k = ((c - a).dot(ab) / len2).clamp(0.0, 1.0);
+      if (k <= 0.02 || k >= 0.98) continue;
+      final near = a + ab * k;
+      final need = o.radius + clearance;
+      if ((near - c).length >= need) continue;
+      var side = near - c;
+      if (side.length < 1e-3) side = vm.Vector3(-ab.z, 0, ab.x);
+      side.normalize();
+      // Two steps, before and after it, so the bend is gentle.
+      final along = ab.normalized();
+      final len = math.sqrt(len2);
+      for (final f in const [-0.7, 0.7]) {
+        final w = c + side * (need + 0.08) + along * (need * f);
+        // Never a step back behind the start or past the end.
+        final at = (w - a).dot(along);
+        if (at <= 0.05 || at >= len - 0.05) continue;
+        out.add(vm.Vector3(w.x, from.y, w.z));
+      }
+    }
+    return out;
   }
 
   /// The character's root while seated at [desk].

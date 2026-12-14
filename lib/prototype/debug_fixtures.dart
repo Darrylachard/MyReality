@@ -38,6 +38,30 @@ class DebugFixture {
 }
 
 DebugFixture? debugFixture(String name) {
+  // male_<fixture> / female_<fixture>: the same fixture with that body
+  // (session 14: both characters checked on every trip).
+  for (final (prefix, body) in [('male_', 'M'), ('female_', 'F')]) {
+    if (name.startsWith(prefix)) {
+      final f = debugFixture(name.substring(prefix.length));
+      if (f != null) {
+        f.story.avatar = {
+          ...AvatarModel.fromMap(f.story.avatar).toMap(),
+          'body': body,
+          if (body == 'M') 'hair': 'short',
+        };
+      }
+      return f;
+    }
+  }
+  // at_<home id>_<fixture>: the same fixture in that home (session 14:
+  // trips and Mom's place checked without a rebuild).
+  for (final h in Homes.all) {
+    if (name.startsWith('at_${h.id}_')) {
+      final f = debugFixture(name.substring(h.id.length + 4));
+      f?.story.home = h.id;
+      return f;
+    }
+  }
   // dream_<fixture>: the same fixture with a dream (poster, Dream card).
   if (name.startsWith('dream_')) {
     final f = debugFixture(name.substring(6));

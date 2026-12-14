@@ -11,7 +11,7 @@ import 'avatar_model.dart';
 import 'avatar_widget.dart';
 import 'motions.dart';
 
-export 'motions.dart' show CharacterMotion;
+export 'motions.dart' show CharacterMotion, Motions, RootPath;
 
 /// How much of the character the camera shows.
 enum Avatar3dFraming {
@@ -38,8 +38,17 @@ abstract class Avatar3dStage extends ChangeNotifier {
   /// to it. Read after [tick] each frame.
   CharacterMotion get motion => CharacterMotion.idle;
 
-  /// Playback speed of [motion] (walk speed over the stride).
-  double get motionRate => 1;
+  /// How fast the character moves along its path (m/s): the view turns it
+  /// into the walk or pedal rate with the body's own stride.
+  double get motionSpeed => 0;
+
+  /// After each frame's blend: which body is shown, its motion library and
+  /// how far round the ride loop it is (0..1, the bike's crank follows it).
+  void didAnimate({
+    required String body,
+    required Motions? motions,
+    required double ridePhase,
+  }) {}
 }
 
 /// The user's character in 3D (flutter_scene), styled from [avatar].
@@ -108,8 +117,12 @@ class Avatar3dView extends StatefulWidget {
   static bool debugDisable3d = false;
 
   /// Whether 3D is switched off (tests, preview tools): callers that build
-  /// their own 3D sets use the same switch.
-  static bool get disabled => debugDisable3d;
+  /// their own 3D sets use the same switch. Debug builds can also force the
+  /// 2D fallback on a device with `--dart-define=MR_FORCE_2D=true`, to check
+  /// what a phone without Flutter GPU sees (session 14).
+  static bool get disabled =>
+      debugDisable3d ||
+      (!kReleaseMode && const bool.fromEnvironment('MR_FORCE_2D'));
 
   @override
   State<Avatar3dView> createState() => _Avatar3dViewState();
@@ -131,6 +144,7 @@ class _Character {
   /// Walk, sit and ride loops on every part, blended against the idle.
   final motionClips = <CharacterMotion, List<AnimationClip>>{};
   final motionWeights = <CharacterMotion, double>{};
+  CharacterMotion lastWanted = CharacterMotion.idle;
   Motions? motions;
 
   /// Hairs, outfits and glasses load on first use: loading every option up
@@ -198,7 +212,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   @override
   void initState() {
     super.initState();
-    if (Avatar3dView.debugDisable3d) {
+    if (Avatar3dView.disabled) {
       _error = 'disabled';
       return;
     }
@@ -375,7 +389,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     visit(parts['body']!);
     final c = _Character(key, root, parts, clips, body);
     try {
-      c.motions = await Motions.load();
+      c.motions = await Motions.load(key);
       for (final p in parts.values) {
         _addMotions(c, p);
       }
@@ -398,7 +412,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       if (e.key == CharacterMotion.idle) continue;
       final clip = part.createAnimationClip(
         Motions.build(e.key.name, e.value, part),
-      )..loop = true;
+      )..loop = e.value.loop;
       final list = c.motionClips.putIfAbsent(e.key, () => []);
       final lead = list.isEmpty ? null : list.first;
       clip
@@ -410,12 +424,26 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     }
   }
 
-  /// Blends the character toward the stage's motion (about 0.2 s).
+  /// Blends the character toward the stage's motion (about 0.2 s). A
+  /// one-shot (step up, get on the bike) starts from its first frame each
+  /// time it is asked for.
   void _blendMotion(_Character c, Avatar3dStage stage, double dt) {
     if (c.motionClips.isEmpty) return;
     final want = stage.motion;
-    final k = math.min(1.0, dt * 9);
+    if (want != c.lastWanted) {
+      if (want.oneShot) {
+        for (final clip in c.motionClips[want] ?? const <AnimationClip>[]) {
+          clip
+            ..seek(0)
+            ..play();
+        }
+      }
+      c.lastWanted = want;
+    }
+    // One-shots cut in fast so the feet land where the path expects them.
+    final k = math.min(1.0, dt * (want.oneShot ? 16 : 9));
     var others = 0.0;
+    final speedRate = c.motions?.rateFor(want, stage.motionSpeed) ?? 1.0;
     for (final e in c.motionClips.entries) {
       final target = e.key == want ? 1.0 : 0.0;
       final was = c.motionWeights[e.key] ?? 0;
@@ -423,7 +451,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       if ((w - target).abs() < 0.01) w = target;
       c.motionWeights[e.key] = w;
       others += w;
-      final rate = e.key == want ? stage.motionRate : 1.0;
+      final rate = e.key == want ? speedRate : 1.0;
       for (final clip in e.value) {
         if (clip.weight != w) clip.weight = w;
         if (clip.playbackTimeScale != rate) clip.playbackTimeScale = rate;
@@ -433,7 +461,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
               ..seek(0)
               ..pause();
           }
-        } else if (!clip.playing) {
+        } else if (!clip.playing && !e.key.oneShot) {
           clip.play();
         }
       }
@@ -442,6 +470,15 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     for (final clip in c.clips) {
       if (clip.weight != idle) clip.weight = idle;
     }
+    final ride = c.motionClips[CharacterMotion.ride];
+    final seconds = c.motions?.clips[CharacterMotion.ride]?.seconds ?? 1;
+    stage.didAnimate(
+      body: c.key,
+      motions: c.motions,
+      ridePhase: ride == null || ride.isEmpty
+          ? 0
+          : (ride.first.playbackTime / seconds) % 1.0,
+    );
   }
 
   /// Loads one optional part (`hair_<style>`, `top_<outfit>`, `glasses`)

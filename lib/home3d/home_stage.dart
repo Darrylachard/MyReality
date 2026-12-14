@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
+import 'package:flutter/foundation.dart'
+    show ValueNotifier, debugPrint, kReleaseMode;
 import 'package:flutter_scene/scene.dart';
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -103,6 +104,7 @@ class HomeStage extends Avatar3dStage {
   int _posterVersion = 0;
   final _tvFrames = <Texture2D>[];
   Node? _car;
+  final _carWheels = <Node>[];
   Node? _shadow;
   Node? _carShadow;
   final _items = <HomePlacement, Node>{};
@@ -135,10 +137,21 @@ class HomeStage extends Avatar3dStage {
   final _placeLights = <Place, EnvironmentMap>{};
   Texture2D? _roomOpenImage;
   final _vehicles = <String, Node>{};
-  Node? _busDoorA, _busDoorB;
-  vm.Vector3? _busDoorA0, _busDoorB0;
+  Node? _busDoorA, _busDoorB, _busBody;
+  vm.Vector3? _busDoorA0, _busDoorB0, _busBody0;
+  final _busWheels = <Node>[];
+  final _bikeWheels = <Node>[];
+  Node? _bikeCrank, _bikePedalL, _bikePedalR, _bikeSeat;
+  vm.Vector3? _pedalL0, _pedalR0, _crank0;
+  Node? _busShadow;
   CharacterMotion _motion = CharacterMotion.idle;
-  double _motionRate = 1;
+  double _motionSpeed = 0;
+  String _body = 'female';
+  Motions? _motions;
+  double _ridePhase = 0;
+
+  /// How dark the view is during a trip's cuts (0..1); HomeRoom draws it.
+  final tripVeil = ValueNotifier<double>(0);
 
   // Working at home: walking to the desk, or back.
   TripPlan? _deskTrip;
@@ -159,7 +172,29 @@ class HomeStage extends Avatar3dStage {
   CharacterMotion get motion => _motion;
 
   @override
-  double get motionRate => _motionRate;
+  double get motionSpeed => _motionSpeed;
+
+  @override
+  void didAnimate({
+    required String body,
+    required Motions? motions,
+    required double ridePhase,
+  }) {
+    _ridePhase = ridePhase;
+    if (body != _body || !identical(motions, _motions)) {
+      _body = body;
+      _motions = motions;
+      _placeSaddle();
+    }
+  }
+
+  /// The saddle at this rider's height (the bike is shared by both bodies).
+  void _placeSaddle() {
+    final seat = _bikeSeat;
+    final m = _motions;
+    if (seat == null || m == null) return;
+    seat.position = vm.Vector3(0, m.saddle - 0.82, 0);
+  }
 
   /// While clocked in the character is out: the room shows them away.
   bool get away => _away;
@@ -298,11 +333,15 @@ class HomeStage extends Avatar3dStage {
             ..baseColorFactor = vm.Vector4(0, 0, 0, alpha),
         ),
       );
-      _shadow = shadow('home.shadow', 0.9, 0.6, 0.5)
-        ..position = home.avatarPosition + vm.Vector3(0, 0.004, 0);
-      _roomRoot.add(_shadow!);
+      // Darker and tighter than before so the feet read as standing on
+      // the floor rather than pasted on.
+      _shadow = shadow('home.shadow', 0.75, 0.5, 0.62)
+        ..position = home.avatarPosition + vm.Vector3(0, 0.006, 0);
+      _scene?.add(_shadow!);
       _carShadow = shadow('home.car.shadow', 4.8, 2.3, 0.75);
       _streetRoot.add(_carShadow!);
+      _busShadow = shadow('home.bus.shadow', 13.2, 3.4, 0.8)..visible = false;
+      _streetRoot.add(_busShadow!);
     } catch (e) {
       debugPrint('HomeStage: no contact shadows. $e');
     }
@@ -491,7 +530,13 @@ class HomeStage extends Avatar3dStage {
   Future<void> playDelivery({void Function()? onDone}) async {
     _onDeliveryDone = onDone;
     try {
-      _car ??= await loadScene('assets/home3d/items/car.glb');
+      if (_car == null) {
+        final car = _car = await loadScene('assets/home3d/items/car.glb');
+        _carWheels.addAll([
+          for (final n in ['fl', 'fr', 'rl', 'rr'])
+            ?car.getChildByName('car_wheel_$n'),
+        ]);
+      }
       if (!_streetRoot.children.contains(_car)) _streetRoot.add(_car!);
     } catch (e) {
       debugPrint('HomeStage: no car, delivery skipped. $e');
@@ -591,8 +636,31 @@ class HomeStage extends Avatar3dStage {
       if (asset == 'vehicles/bus') {
         _busDoorA = node.getChildByName('bus_door_a');
         _busDoorB = node.getChildByName('bus_door_b');
+        _busBody = node.getChildByName('bus_body');
         _busDoorA0 = _busDoorA?.position.clone();
         _busDoorB0 = _busDoorB?.position.clone();
+        _busBody0 = _busBody?.position.clone();
+        _busWheels
+          ..clear()
+          ..addAll([
+            for (final n in ['fl', 'fr', 'rl', 'rr'])
+              ?node.getChildByName('bus_wheel_$n'),
+          ]);
+      } else if (asset == 'vehicles/bike') {
+        _bikeWheels
+          ..clear()
+          ..addAll([
+            ?node.getChildByName('bike_wheel_f'),
+            ?node.getChildByName('bike_wheel_r'),
+          ]);
+        _bikeCrank = node.getChildByName('bike_crank');
+        _bikePedalL = node.getChildByName('bike_pedal_l');
+        _bikePedalR = node.getChildByName('bike_pedal_r');
+        _bikeSeat = node.getChildByName('bike_seat');
+        _crank0 = _bikeCrank?.position.clone();
+        _pedalL0 = _bikePedalL?.position.clone();
+        _pedalR0 = _bikePedalR?.position.clone();
+        _placeSaddle();
       }
       return node;
     } catch (e) {
@@ -623,6 +691,22 @@ class HomeStage extends Avatar3dStage {
     }
   }
 
+  /// Loads what the next trip needs (bag, vehicle, stop, the place's
+  /// backdrop and light) while the clock-in card is showing, so the first
+  /// trip doesn't stutter.
+  Future<void> preloadTrip({
+    CommuteClip clip = CommuteClip.walk,
+    String bag = 'items/gym_bag',
+    Place? place,
+  }) async {
+    await Future.wait([
+      _loadBag(bag),
+      if (clip.vehicle != null) _vehicle(clip.vehicle!),
+      if (clip.mode == CommuteMode.bus) _vehicle('vehicles/bus_stop'),
+      if (place != null) _loadPlace(place),
+    ]);
+  }
+
   /// Plays heading out: grab the bag, out through the front door, the
   /// street (walk, bus or bike), then arriving at [place]. Call only when
   /// motion is allowed; afterwards the room shows the character away.
@@ -640,7 +724,15 @@ class HomeStage extends Avatar3dStage {
       if (clip.mode == CommuteMode.bus) _vehicle('vehicles/bus_stop'),
     ]);
     _place = await _loadPlace(place);
-    _startTrip(TripPlan.headingOut(home: home, clip: clip, place: _place));
+    _startTrip(
+      TripPlan.headingOut(
+        home: home,
+        clip: clip,
+        place: _place,
+        board: _motions?.rootPaths[CharacterMotion.board],
+        mount: _motions?.rootPaths[CharacterMotion.mount],
+      ),
+    );
   }
 
   /// Plays coming home: the street, in through the door with the bag, set
@@ -658,7 +750,13 @@ class HomeStage extends Avatar3dStage {
       if (clip.vehicle != null) _vehicle(clip.vehicle!),
       if (clip.mode == CommuteMode.bus) _vehicle('vehicles/bus_stop'),
     ]);
-    _startTrip(TripPlan.comingHome(home: home, clip: clip));
+    _startTrip(
+      TripPlan.comingHome(
+        home: home,
+        clip: clip,
+        dismount: _motions?.rootPaths[CharacterMotion.dismount],
+      ),
+    );
   }
 
   void _startTrip(TripPlan plan) {
@@ -694,12 +792,14 @@ class HomeStage extends Avatar3dStage {
   void _finishTrip() {
     final out = _tripOut;
     _trip = null;
+    tripVeil.value = 0;
     _away = out;
     _arriving = false;
     _bag?.visible = false;
     for (final v in _vehicles.values) {
       v.visible = false;
     }
+    _busShadow?.visible = false;
     _showShot(TripShot.room);
     final done = _onTripDone;
     _onTripDone = null;
@@ -786,6 +886,13 @@ class HomeStage extends Avatar3dStage {
               home.carFrom +
               (home.carTo - home.carFrom) * DeliveryTimeline.carAt(next);
           _carShadow?.position = car.position + vm.Vector3(0, 0.01, 0);
+          // Wheels roll with the distance (radius 0.31 m).
+          for (final w in _carWheels) {
+            w.rotation = vm.Quaternion.axisAngle(
+              vm.Vector3(0, 0, 1),
+              -car.position.x / 0.31,
+            );
+          }
         }
         _dropBag(next);
         turn = DeliveryTimeline.turnAt(next);
@@ -813,6 +920,7 @@ class HomeStage extends Avatar3dStage {
           notifyListeners();
         }
         _setRoomDoor(shot == TripShot.room && trip.roomDoorOpenAt(_tripT));
+        tripVeil.value = trip.veilAt(_tripT);
       }
     }
     final desk = _deskTrip;
@@ -846,33 +954,40 @@ class HomeStage extends Avatar3dStage {
     var yaw = _lerpAngle(face + sway * (1 - turn) + look, toFood, turn);
     var visible = !showingStreet && !_away;
     var motion = CharacterMotion.idle;
-    var rate = 1.0;
+    var speed = 0.0;
     if (pose != null) {
       position = pose.position;
       yaw = pose.yaw;
       visible = pose.visible;
       motion = pose.motion;
-      rate = switch (motion) {
-        CharacterMotion.walk => math.max(0.6, pose.speed / 1.4),
-        CharacterMotion.ride => math.max(0.4, pose.speed / 3.2),
-        _ => 1.0,
-      };
+      speed = pose.speed;
     }
     _motion = motion;
-    _motionRate = rate;
+    _motionSpeed = speed;
     character.visible = visible;
     character.position = position;
     // Node rotations turn the other way in flutter_scene's mirrored space
     // (as with the slot yaws from Blender), so the computed yaw is negated.
     character.rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), -yaw);
-    final inRoom = shot == TripShot.room;
-    _shadow
-      ?..visible = visible && inRoom && motion != CharacterMotion.sit
-      ..position = vm.Vector3(
-        position.x,
-        home.avatarPosition.y + 0.004,
-        position.z,
-      );
+    // The contact shadow follows the character in every shot (it lives in
+    // the scene root so it shows on the street and at the place too), on
+    // the ground under the feet; it fades out while riding or seated.
+    final shadow = _shadow;
+    if (shadow != null) {
+      final ground = switch (shot) {
+        TripShot.room => home.avatarPosition.y,
+        _ => position.y,
+      };
+      shadow
+        ..visible =
+            visible &&
+            motion != CharacterMotion.sit &&
+            motion != CharacterMotion.ride &&
+            !(trip?.mode == CommuteMode.bus &&
+                (trip?.busDoorAt(_tripT) ?? 0) < 1 &&
+                _insideBus(position))
+        ..position = vm.Vector3(position.x, ground + 0.006, position.z);
+    }
     final b = _bag;
     if (b != null) {
       b.visible = visible && carry;
@@ -904,6 +1019,14 @@ class HomeStage extends Avatar3dStage {
     _backdropMaterial.baseColorTexture = open ? img! : _roomImage;
   }
 
+  /// True when [p] is inside the bus's footprint (on board).
+  bool _insideBus(vm.Vector3 p) {
+    final bus = _vehicles['vehicles/bus'];
+    if (bus == null || !bus.visible) return false;
+    final d = p - bus.position;
+    return d.x.abs() < 6.1 && d.z.abs() < TripPlan.busHalfWidth;
+  }
+
   void _poseVehicles(TripPlan trip) {
     final track = trip.vehicle;
     final asset = switch (trip.mode) {
@@ -917,13 +1040,76 @@ class HomeStage extends Avatar3dStage {
     final onStreet = trip.shotAt(t) == TripShot.street;
     final inside = t >= track.keys.first.t && t <= track.end + 0.01;
     node.visible = onStreet && (inside || trip.mode == CommuteMode.bike);
-    node.position = track.at(t).position;
+    final at = track.at(t).position;
+    node.position = at;
     if (trip.mode == CommuteMode.bus) {
+      _busShadow
+        ?..visible = node.visible
+        ..position = vm.Vector3(at.x, at.y + 0.008, at.z);
+      // Wheels roll with the distance driven (radius 0.5 m): driving
+      // toward -X turns the tops toward -X, a positive turn about +Z.
+      for (final w in _busWheels) {
+        w.rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 0, 1), -at.x / 0.5);
+      }
+      // Kneeling: the body drops toward the kerb while stopped.
+      final kneel = trip.busKneelAt(t);
+      final down = vm.Vector3(0, -0.06 * kneel, 0);
+      final b0 = _busBody0;
+      if (b0 != null) _busBody?.position = b0 + down;
+      // Plug doors: out a few centimetres, then slide apart.
       final open = trip.busDoorAt(t);
-      final a0 = _busDoorA0, b0 = _busDoorB0;
-      if (a0 != null) _busDoorA?.position = a0 + vm.Vector3(-0.55 * open, 0, 0);
-      if (b0 != null) _busDoorB?.position = b0 + vm.Vector3(0.55 * open, 0, 0);
+      final out = (open / 0.3).clamp(0.0, 1.0);
+      final slide = ((open - 0.2) / 0.8).clamp(0.0, 1.0);
+      final a0 = _busDoorA0, b0d = _busDoorB0;
+      if (a0 != null) {
+        final dir = a0.z.sign;
+        _busDoorA?.position =
+            a0 + down + vm.Vector3(-0.5 * slide, 0, dir * 0.07 * out);
+      }
+      if (b0d != null) {
+        final dir = b0d.z.sign;
+        _busDoorB?.position =
+            b0d + down + vm.Vector3(0.5 * slide, 0, dir * 0.07 * out);
+      }
+    } else if (trip.mode == CommuteMode.bike) {
+      // Wheels roll (radius 0.34 m); the crank follows the rider's legs.
+      for (final w in _bikeWheels) {
+        w.rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 0, 1), -at.x / 0.34);
+      }
+      final riding = trip.me.at(t).motion == CharacterMotion.ride;
+      // Pedalling forward turns the crank the same way as the wheels.
+      final angle = riding
+          ? 2 * math.pi * _ridePhase + _crankOffset
+          : _crankOffset;
+      _bikeCrank?.rotation = vm.Quaternion.axisAngle(
+        vm.Vector3(0, 0, 1),
+        angle,
+      );
+      final c0 = _crank0;
+      if (c0 != null) {
+        for (final (pedal, p0) in [
+          (_bikePedalL, _pedalL0),
+          (_bikePedalR, _pedalR0),
+        ]) {
+          if (pedal == null || p0 == null) continue;
+          final arm = vm.Vector3(p0.x - c0.x, p0.y - c0.y, 0);
+          final turned = vm.Quaternion.axisAngle(
+            vm.Vector3(0, 0, 1),
+            angle,
+          ).rotated(arm);
+          pedal.position = vm.Vector3(c0.x + turned.x, c0.y + turned.y, p0.z);
+        }
+      }
     }
+  }
+
+  /// Lines the crank up with the rider's feet: the clip's left foot is at
+  /// the bottom at phase 0, and the model's bike_pedal_l sits on the
+  /// rider's right, so the crank starts half a turn round. Debug builds can
+  /// flip it with MR_CRANK_FLIP.
+  static double get _crankOffset {
+    const flip = bool.fromEnvironment('MR_CRANK_FLIP');
+    return flip && !kReleaseMode ? 0 : math.pi;
   }
 
   /// The bag drops a few centimetres onto the desk as the room shot opens.
