@@ -312,7 +312,7 @@ class _ShopViewState extends State<ShopView> {
       _card(
         item,
         status: item.id == 'reward' && !data.owned.contains('reward')
-            ? r'Unlock: chapter over · you finished what you set out to do · 80% progress · $400 saved'
+            ? r'Unlock: Story over · you finished what you set out to do · 80% progress · $400 saved'
             : null,
         statusIcon: Icons.lock_outline,
         action: FilledButton.tonal(

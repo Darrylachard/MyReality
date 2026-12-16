@@ -333,7 +333,7 @@ class _PrototypePageState extends State<PrototypePage>
               onPressed: _openInbox,
             ),
           IconButton(
-            tooltip: 'Prototype details',
+            tooltip: 'About MyReality',
             icon: const Icon(Icons.info_outline),
             onPressed: _about,
           ),
@@ -439,8 +439,8 @@ class _PrototypePageState extends State<PrototypePage>
       else if (!data.started)
         panel('New Story', [
           Text(
-            '${Journey.storyDaysFor(data.goal) == 28 ? 'Four' : 'Three'} weeks '
-            'of real effort. Your home and money carry over.',
+            'A ${Journey.storyDaysFor(data.goal) ~/ 7}-week chapter of your '
+            'goal. Your home and money carry over.',
             style: const TextStyle(color: RealityTheme.muted),
           ),
           const SizedBox(height: 16),
@@ -470,7 +470,7 @@ class _PrototypePageState extends State<PrototypePage>
               onEdit: busy ? null : _editDream,
             ),
             _propsCard(),
-            panel(ended ? 'Cycle Complete' : data.title, [
+            panel(ended ? 'Story complete' : data.title, [
               Text(
                 '${shortDate(data.startDate)} – ${shortDate(data.lastDate)} · Review ${shortDate(data.finishDate)}',
               ),
@@ -484,7 +484,7 @@ class _PrototypePageState extends State<PrototypePage>
               const SizedBox(height: 8),
               Text(
                 ended
-                    ? 'Cycle finished'
+                    ? 'Story finished'
                     : '${data.scheduledDays.where((d) => !d.isBefore(dateOnly(now))).length} plan days left',
               ),
               line(
@@ -532,7 +532,7 @@ class _PrototypePageState extends State<PrototypePage>
   }
 
   /// The finished Story's results and the way on (outside Details).
-  Widget _cycleResults() => panel('Cycle results', [
+  Widget _cycleResults() => panel('Story results', [
     line('Longest streak', '${data.longestStreak} days'),
     line('Net pay earned', dollars(data.stubs.fold(0, (n, p) => n + p.net))),
     line('Saved toward your reward', dollars(data.savings)),
@@ -1207,7 +1207,34 @@ class _PrototypePageState extends State<PrototypePage>
     }
   }
 
+  /// Copy backup and Restore. First on Account before any Story, so a friend
+  /// on a new phone finds it at once.
+  Widget _backupPanel() => panel('Back up or move your Story', [
+    const Text(
+      'New phone? Copy a backup on the old one, then restore it here.',
+      style: TextStyle(color: RealityTheme.muted),
+    ),
+    const SizedBox(height: 14),
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        FilledButton.tonalIcon(
+          onPressed: _export,
+          icon: const Icon(Icons.copy),
+          label: const Text('Copy backup'),
+        ),
+        OutlinedButton.icon(
+          onPressed: busy ? null : _restore,
+          icon: const Icon(Icons.settings_backup_restore),
+          label: const Text('Restore from backup'),
+        ),
+      ],
+    ),
+  ]);
+
   Widget account() => page([
+    if (!data.started && data.history.isEmpty) _backupPanel(),
     panel('Checking', [
       Text(
         dollars(data.checking),
@@ -1311,6 +1338,7 @@ class _PrototypePageState extends State<PrototypePage>
       onEnable: _enableReminders,
       onChanged: (r) => _change((s) => s.reminders = r.toMap()),
     ),
+    if (data.started || data.history.isNotEmpty) _backupPanel(),
     panel('Recent transactions', [
       if (data.ledger.isEmpty) const Text('No transactions yet'),
       for (final e in data.ledger.reversed.take(30))
@@ -1327,32 +1355,20 @@ class _PrototypePageState extends State<PrototypePage>
     ]),
     if (data.legacyDays.isNotEmpty || data.legacyStatement != null)
       panel('Previous version', [
-        Text('${data.legacyDays.length} legacy check-ins preserved.'),
+        Text('${data.legacyDays.length} earlier check-ins kept.'),
         if (data.legacyStatement != null)
-          line('Legacy gross statement', dollars(data.legacyStatement!)),
+          line('Earlier gross statement', dollars(data.legacyStatement!)),
       ]),
-    Wrap(
-      spacing: 8,
-      children: [
-        TextButton.icon(
-          onPressed: _export,
-          icon: const Icon(Icons.copy),
-          label: const Text('Copy backup'),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const CreditsPage()),
         ),
-        TextButton.icon(
-          onPressed: busy ? null : _restore,
-          icon: const Icon(Icons.settings_backup_restore),
-          label: const Text('Restore from backup'),
-        ),
-        TextButton.icon(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const CreditsPage()),
-          ),
-          icon: const Icon(Icons.favorite_border),
-          label: const Text('Credits'),
-        ),
-      ],
+        icon: const Icon(Icons.favorite_border),
+        label: const Text('Credits'),
+      ),
     ),
     panel('About', [
       line('Version', AppInfo.line),
@@ -1752,7 +1768,7 @@ class _PrototypePageState extends State<PrototypePage>
       builder: (c) => AlertDialog(
         title: Text('Buy ${p.$1}?'),
         content: Text(
-          '${dollars(p.$2)} will leave ${id == 'reward' ? 'Savings' : 'Checking'}. This purchase is permanent in this prototype.',
+          '${dollars(p.$2)} will leave ${id == 'reward' ? 'Savings' : 'Checking'}. It’s yours to keep, no refunds.',
         ),
         actions: [
           TextButton(
@@ -1873,13 +1889,14 @@ class _PrototypePageState extends State<PrototypePage>
   void _about() => showDialog<void>(
     context: context,
     builder: (c) => AlertDialog(
-      title: const Text('How it works'),
+      title: const Text('About MyReality'),
       content: const SingleChildScrollView(
         child: Text(
-          'Pick a goal of 1 to 12 months. Steady effort reaches the house by the end of it. Stories are three-week chapters (one four-week Story for a 1-month goal), built from your own plan: timed activities and daily habits. Record real effort; saving again can’t multiply earnings.\n\n'
-          'Calendar-week paychecks use fixed 2026 Ontario simulation rules. The final partial week settles when each Story ends.\n\n'
-          'One bundled essentials bill, rent, one raise, food and treats, weekly subscriptions and home items. Your home, money and things carry over between Stories.\n\n'
-          'Everything is saved on this device only.',
+          'Pick a goal of 1 to 12 months. Steady effort reaches the house by the end of it.\n\n'
+          'A goal is made of Stories. Each Story is a 3-week chapter (a 1-month goal is one 4-week Story) built from your own plan: timed activities and daily habits.\n\n'
+          'Record real effort and your character gets paid every week. The money is virtual, with 2026 Ontario tax estimates.\n\n'
+          'Pay covers essentials and rent. The rest is for food, subscriptions, things for your room and better homes. Steady weeks earn raises. Your home, money and things carry over between Stories.\n\n'
+          'Everything stays on your phone.',
         ),
       ),
       actions: [
@@ -1970,7 +1987,7 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
 
   int get _storyDays =>
       widget.askGoal ? Journey.storyDaysFor(goalMonths) : widget.storyDays;
-  String get _weeks => _storyDays == 28 ? 'four' : 'three';
+  int get _weeks => _storyDays ~/ 7;
   @override
   void dispose() {
     title.dispose();
@@ -1993,8 +2010,8 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
     scrollable: true,
     title: Text(
       widget.initial != null
-          ? 'Your next $_weeks weeks'
-          : 'Your $_weeks-week agreement',
+          ? 'Your next $_weeks-week Story'
+          : 'Your $_weeks-week Story',
     ),
     content: Form(
       key: form,
@@ -2312,8 +2329,8 @@ class RestoreConfirmDialog extends StatelessWidget {
   }
 }
 
-/// The setup dialog's summary, in journey terms: "3-month goal · first
-/// chapter: 3 weeks · Plan days Mon–Fri" and the chapter reward.
+/// The setup dialog's summary: "3-month goal, made of 3-week Stories · Plan
+/// days Mon–Fri" and the Story reward.
 String setupRulesLine({
   required int? goalMonths,
   required int storyDays,
@@ -2323,11 +2340,11 @@ String setupRulesLine({
   final days = {for (final a in timed.isEmpty ? plan : timed) ...a.days};
   final weeks = storyDays ~/ 7;
   final goal = goalMonths == null
-      ? 'This chapter: $weeks weeks'
+      ? 'This Story: a $weeks-week chapter'
       : storyDays >= Journey.daysFor(goalMonths)
-      ? '$goalMonths-month goal: one $weeks-week chapter'
-      : '$goalMonths-month goal · chapter: $weeks weeks';
+      ? '$goalMonths-month goal: one $weeks-week Story'
+      : '$goalMonths-month goal, made of $weeks-week Stories';
   return '$goal · Plan days ${days.isEmpty ? '–' : daysLabel(days)}\n'
-      'Chapter reward: save \$400, finish what you set out to do, '
+      'Story reward: save \$400, finish what you set out to do, '
       'and do 80% of your plan';
 }

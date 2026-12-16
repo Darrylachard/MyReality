@@ -42,7 +42,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
     'dreads': 'Locs',
     'long': 'Long',
     'ponytail': 'Ponytail',
-    'no_hair': 'Clean shave',
+    'no_hair': 'Shaved',
   };
   static const _hairLabelStyle = TextStyle(
     fontWeight: FontWeight.w600,

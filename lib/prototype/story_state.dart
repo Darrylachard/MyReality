@@ -51,7 +51,7 @@ class PayStub {
     int wage,
   ) {
     if (gross < 0 || gross > Raises.topWage * 40) {
-      throw StateError('Pay outside prototype limits');
+      throw StateError('Pay is outside the app’s limits');
     }
     final g = gross / 100;
     final cpp = (math.max(0, g - 67.30) * .0595 * 100).round();
@@ -314,9 +314,9 @@ class PastStory {
 /// derived; a purchase, transfer or payroll cannot commit only half its state.
 class StoryState {
   String? start;
-  String title = 'Get MyReality ready for my friend’s first test';
+  String title = 'My first Story';
   String why = '';
-  String deliverable = 'A working app my friend can test';
+  String deliverable = 'One real step I can show';
   int targetMinutes = 120;
   int goalCents = 40000;
   String reward = 'My upgraded workspace';
@@ -878,7 +878,7 @@ class StoryState {
     List<Activity>? activities,
     int? goalMonths,
   }) {
-    if (started) throw StateError('This prototype supports one Story');
+    if (started) throw StateError('You already have a Story running');
     final plan = activities ?? [Activity.legacyCoding(minutes)];
     validatePlan(plan);
     final chosen = home ?? startHome ?? Homes.firstApartment;
@@ -1038,7 +1038,7 @@ class StoryState {
     }
     final previous = entry(key);
     if (previous?.legacy == true) {
-      throw StateError('Today’s legacy check-in has already been paid');
+      throw StateError('Today’s earlier check-in has already been paid');
     }
     final plan = planOn(d);
     final before = doneIn(previous);
@@ -1083,7 +1083,7 @@ class StoryState {
       throw StateError('Today is paused. Undo the pause to clock in.');
     }
     if (entry(key)?.legacy == true) {
-      throw StateError('Today’s legacy check-in has already been paid');
+      throw StateError('Today’s earlier check-in has already been paid');
     }
     final a = planOn(d).items.where((a) => a.id == activityId && a.timed);
     if (a.isEmpty) throw StateError('Pick a timed activity planned today');
@@ -1757,7 +1757,7 @@ class StoryState {
           consistency(now) < .8 ||
           savings < product.$2) {
         throw StateError(
-          'Finish what you set out to do, reach 80% weighted plan completion and save \$400',
+          'Finish what you set out to do, do 80% of your plan and save \$400',
         );
       }
       ledger.add(

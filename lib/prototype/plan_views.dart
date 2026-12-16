@@ -47,12 +47,12 @@ IconData categoryIcon(PropCategory c) => switch (c) {
 /// Story name and "ready at the end" suggestions for a first activity, so
 /// creating a Story stays fast. Users can change both.
 (String, String) storyDefaults(String? templateId) => switch (templateId) {
-  'gym' => ('Get stronger', 'Train on every planned day for three weeks'),
+  'gym' => ('Get stronger', 'Train on every planned day this Story'),
   'study' => ('Study every planned day', 'Notes and practice for one topic'),
   'business' => ('Grow my business', 'One real step done, like a first sale'),
   'creative' => ('Make something real', 'One finished piece I can show'),
   'reading' => ('Read more', 'Finish one book'),
-  'habits' => ('Build my daily routine', 'Three weeks of steady habits'),
+  'habits' => ('Build my daily routine', 'Steady habits every day this Story'),
   _ => ('Build my project', 'A working version I can show'),
 };
 

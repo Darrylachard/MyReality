@@ -528,7 +528,7 @@ void main() {
     }
 
     // About dialog.
-    await tester.tap(find.byTooltip('Prototype details'));
+    await tester.tap(find.byTooltip('About MyReality'));
     await tester.pumpAndSettle();
     check('$label about dialog');
     await scrollIn(inside(AlertDialog), '$label about dialog');

@@ -235,7 +235,7 @@ class PayStatementSheet extends StatelessWidget {
                         ),
                         const Divider(height: 28),
                         const Text(
-                          '¹ Includes the simulated Ontario health premium.\nYTD includes saved MyReality paychecks in the pay-date year through this statement. Imported balances are excluded.\n\nOntario 2026 prototype estimates. Virtual money only. This is not an ADP document or a real payroll record.',
+                          '¹ Includes the simulated Ontario health premium.\nYTD includes saved MyReality paychecks in the pay-date year through this statement. Imported balances are excluded.\n\nOntario 2026 estimates. Virtual money only. This is not a real payroll record.',
                           style: TextStyle(
                             fontSize: 12,
                             height: 1.5,
