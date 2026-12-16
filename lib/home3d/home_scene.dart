@@ -113,6 +113,25 @@ class StreetRoute {
       : null;
 }
 
+/// Furniture from the room still that stands in front of the character
+/// (home.json `occluders`): a cut-out of the still, drawn again [depth]
+/// metres from the camera exactly over itself, so it covers what's behind
+/// it. [rect] is left, top, width, height as fractions of the still.
+class HomeOccluder {
+  const HomeOccluder(this.image, this.rect, this.depth);
+  final String image;
+  final List<double> rect;
+  final double depth;
+
+  static List<HomeOccluder> listFromJson(Object? m) => [
+    if (m is List)
+      for (final o in m.cast<Map<String, dynamic>>())
+        HomeOccluder(o['image'] as String, [
+          for (final v in o['rect'] as List) (v as num).toDouble(),
+        ], (o['depth'] as num).toDouble()),
+  ];
+}
+
 class HomeSlot {
   const HomeSlot(this.position, this.yaw);
   final vm.Vector3 position;
@@ -146,11 +165,15 @@ class HomeScene {
     this.desk,
     this.route,
     this.obstacles = const [],
+    this.occluders = const [],
   });
 
   /// Low furniture in the walking area (a coffee table): room walks go
   /// around it.
   final List<HomeObstacle> obstacles;
+
+  /// Cut-outs of the still that cover the character (Mom's desk chair).
+  final List<HomeOccluder> occluders;
 
   /// The front door the character walks out through (null: out of frame
   /// to the camera's right, for sets without one).
@@ -252,6 +275,7 @@ class HomeScene {
       desk: HomeDesk.fromJson(m['desk']),
       route: StreetRoute.fromJson(street['route']),
       obstacles: HomeObstacle.listFromJson(m['obstacles']),
+      occluders: HomeOccluder.listFromJson(m['occluders']),
     );
   }
 

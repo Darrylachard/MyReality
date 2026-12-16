@@ -206,9 +206,9 @@
  },
  "mom": {
   "position": [
-   3.75,
+   2.75,
    0.0,
-   -2.3
+   -2.75
   ],
   "lookAt": [
    1.75,
@@ -345,11 +345,23 @@
  "obstacles": [
   {
    "center": [
-    3.75,
+    2.75,
     0.0,
-    -2.3
+    -2.75
    ],
    "radius": 0.25
+  }
+ ],
+ "occluders": [
+  {
+   "image": "assets/home3d/moms_place/chair_back.png",
+   "rect": [
+    0.379630,
+    0.509259,
+    0.125000,
+    0.236111
+   ],
+   "depth": 3.163
   }
  ]
 }

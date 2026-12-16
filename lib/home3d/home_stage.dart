@@ -312,6 +312,7 @@ class HomeStage extends Avatar3dStage {
     unawaited(_loadTv());
     unawaited(_loadPoster());
     unawaited(_loadShadows());
+    unawaited(_loadOccluders());
     if (home.momPosition != null) unawaited(_loadMom());
     _applyDressing();
     // A delivery asked for before the set was ready starts on the street.
@@ -347,7 +348,44 @@ class HomeStage extends Avatar3dStage {
     }
   }
 
-  /// Mom stands in the hall doorway at Mom's place: a background figure
+  /// Cut-outs of the room still in front of the character (a chair back).
+  Future<void> _loadOccluders() async {
+    final c = home.room.camera;
+    final f = (c.target - c.position).normalized();
+    // Screen right is -(f x up) in flutter_scene's mirrored space.
+    final right = vm.Vector3(0, 1, 0).cross(f).normalized();
+    final up = f.cross(right).normalized();
+    for (final o in home.occluders) {
+      try {
+        final size =
+            2 * o.depth * math.tan(c.fovYDegrees * vm.degrees2Radians / 2);
+        final [left, top, width, height] = o.rect;
+        final node =
+            Node(
+                name: 'home.occluder',
+                mesh: Mesh(
+                  PlaneGeometry(width: size * width, depth: size * height),
+                  UnlitMaterial(
+                      colorTexture: await Texture2D.fromAsset(o.image),
+                    )
+                    ..baseColorTextureTransform = _unmirror
+                    ..alphaMode = AlphaMode.mask,
+                ),
+              )
+              ..rotation = _facing(f)
+              ..position =
+                  c.position +
+                  f * o.depth +
+                  right * ((left + width / 2 - 0.5) * size) +
+                  up * ((0.5 - top - height / 2) * size);
+        _roomRoot.add(node);
+      } catch (e) {
+        debugPrint('HomeStage: no ${o.image}. $e');
+      }
+    }
+  }
+
+  /// Mom stands between the desk and the TV at Mom's place: a background figure
   /// with an idle loop only (no dialogue, no rules).
   Future<void> _loadMom() async {
     try {
@@ -359,7 +397,7 @@ class HomeStage extends Avatar3dStage {
         ..position = at
         ..rotation = vm.Quaternion.axisAngle(
           vm.Vector3(0, 1, 0),
-          -math.atan2(-d.x, -d.z),
+          -TripTrack.yawAlong(d),
         );
       final idle = mom.findAnimationByName('idle');
       if (idle != null) _momIdle = mom.createAnimationClip(idle)..loop = true;

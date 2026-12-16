@@ -9,11 +9,7 @@ HomeDressing dress({
   Set<String> owned = const {},
   Set<String> subs = const {},
   Set<String> food = const {},
-}) => HomeDressing.of(
-  owned: owned,
-  activeSubscriptions: subs,
-  freshFood: food,
-);
+}) => HomeDressing.of(owned: owned, activeSubscriptions: subs, freshFood: food);
 
 void main() {
   group('HomeDressing', () {
@@ -110,6 +106,30 @@ void main() {
       });
     }
 
+    test("Mom's place: the door is in clear view and the chair back covers "
+        'whoever sits in it', () {
+      final home = HomeScene.fromJson(
+        jsonDecode(
+          File('assets/home3d/moms_place/home.json').readAsStringSync(),
+        ) as Map<String, dynamic>,
+      );
+      final cam = home.room.camera;
+      // Screen x per metre of depth, from the room camera.
+      double across(double x, double z) =>
+          (x - cam.position.x) / (z - cam.position.z);
+      final door = home.door!.inside, mom = home.momPosition!;
+      expect(
+        across(door.x, door.z) - across(mom.x, mom.z),
+        greaterThan(0.25),
+        reason: 'Mom is well left of the door',
+      );
+      final chair = home.occluders.single;
+      expect(File(chair.image).existsSync(), isTrue);
+      final f = (cam.target - cam.position).normalized();
+      final seat = (home.desk!.seat - cam.position).dot(f);
+      expect(chair.depth, inInclusiveRange(seat - 0.4, seat - 0.1));
+    });
+
     test('Mom stands at Mom\'s place only, on the floor', () {
       for (final id in HomeScene.ids) {
         final file = File('assets/home3d/$id/home.json');
@@ -148,7 +168,10 @@ void main() {
     test('street, then room; 4-6 seconds in all', () {
       expect(DeliveryTimeline.total, inInclusiveRange(4, 6));
       expect(DeliveryTimeline.streetAt(0), isTrue);
-      expect(DeliveryTimeline.streetAt(DeliveryTimeline.street + 0.01), isFalse);
+      expect(
+        DeliveryTimeline.streetAt(DeliveryTimeline.street + 0.01),
+        isFalse,
+      );
     });
 
     test('the car eases to a stop and stays stopped', () {
