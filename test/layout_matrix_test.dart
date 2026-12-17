@@ -489,6 +489,9 @@ void main() {
     return failures;
   }
 
+  // Which home-item dialogs runOverlays has opened.
+  final purchaseDialogs = <String>{};
+
   /// Opens every dialog and sheet reachable from [story] and checks each one,
   /// scrolled through. Nothing is bought; the only save is one work entry in
   /// the in-memory box (needed to reach the daily recap).
@@ -621,11 +624,12 @@ void main() {
     await tester.pumpAndSettle();
     check('$label purchase confirmation');
     await scrollIn(inside(AlertDialog), '$label purchase confirmation');
-    await tester.tap(find.text('Keep saving'), warnIfMissed: false);
+    // Confirmation when the money covers it, otherwise "Not enough yet".
+    final short = find.text('Not enough yet').evaluate().isNotEmpty;
+    purchaseDialogs.add(short ? 'not enough' : 'confirm');
+    await tester.tap(find.text(short ? 'Done' : 'Keep saving'));
     await tester.pumpAndSettle();
-    if (find.byType(AlertDialog).evaluate().isNotEmpty) {
-      await closeTop(find.byType(AlertDialog));
-    }
+    expect(find.byType(AlertDialog), findsNothing);
 
     // Pay statement sheet and savings transfer dialog.
     await tester.tap(
@@ -680,6 +684,7 @@ void main() {
     final active = _activeStory();
     final ended = _endedStory();
     final failures = <String>[];
+    purchaseDialogs.clear();
     for (final c in _cases) {
       failures.addAll(
         await runOverlays(
@@ -713,6 +718,8 @@ void main() {
       );
     }
     expect(failures, isEmpty, reason: failures.join('\n'));
+    // Both purchase dialogs were laid out, not just one of them.
+    expect(purchaseDialogs, {'confirm', 'not enough'});
   });
 
   testWidgets('housing screens lay out (homes, move, inbox, rent, past)', (

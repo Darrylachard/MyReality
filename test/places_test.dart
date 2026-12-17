@@ -130,6 +130,7 @@ void main() {
       expect(Clock.place(at(Place.home)), isNull);
       expect(Clock.back(52), 'Back home. 52 minutes done.');
       expect(Clock.back(52, place: Place.home), 'Done. 52 minutes at home.');
+      expect(Clock.back(0), 'Back home. No time added.');
       expect(Clock.arrived(at(Place.office)), 'Made it. Let’s work.');
     });
 

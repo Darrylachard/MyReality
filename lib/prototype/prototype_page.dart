@@ -1160,7 +1160,28 @@ class _PrototypePageState extends State<PrototypePage>
       ) ==
       true;
 
+  /// Shown instead of a purchase the money doesn't cover yet (the first
+  /// week, before any payday), so no one is offered a negative balance.
+  Future<void> _notEnough(String name, int cents) => showDialog<void>(
+    context: context,
+    builder: (c) => AlertDialog(
+      scrollable: true,
+      title: const Text('Not enough yet'),
+      content: Text(
+        '$name is ${dollars(cents)}. You have ${dollars(data.available)}.'
+        '${data.started && !data.ended(now) ? '\nNext payday: ${shortDate(data.nextPayday)}.' : ''}',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c),
+          child: const Text('Done'),
+        ),
+      ],
+    ),
+  );
+
   Future<void> _buyFood(ShopItem item) async {
+    if (item.cents > data.available) return _notEnough(item.name, item.cents);
     final ok = await _confirm(
       title: '${item.brand ?? item.name}, ${dollars(item.cents)}',
       lines: [
@@ -1180,6 +1201,9 @@ class _PrototypePageState extends State<PrototypePage>
   }
 
   Future<void> _subscribe(ShopItem item) async {
+    if (item.cents > data.available) {
+      return _notEnough(item.brand ?? item.name, item.cents);
+    }
     final next = data.nextSubscriptionCharge;
     final ok = await _confirm(
       title: 'Subscribe to ${item.brand}?',
@@ -1270,7 +1294,7 @@ class _PrototypePageState extends State<PrototypePage>
         ),
         if (data.rentApplies && data.homeInfo != null)
           Text(
-            'Then ${data.homeInfo!.rentLabel.split(' · ').first.toLowerCase()}: '
+            'Then ${data.homeInfo!.id == Homes.momsPlace ? 'contribution to Mom' : 'rent'}: '
             '${dollars(data.homeInfo!.weeklyRentCents)} / week',
           ),
         const SizedBox(height: 8),
@@ -1345,7 +1369,10 @@ class _PrototypePageState extends State<PrototypePage>
         ListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(e.title),
-          subtitle: Text('${e.day} · ${e.account}'),
+          subtitle: Text(
+            '${shortDate(DateTime.parse(e.day))} · '
+            '${e.account == 'savings' ? 'Savings' : 'Checking'}',
+          ),
           trailing: Text(
             e.cents == 0
                 ? '—'
@@ -1763,6 +1790,7 @@ class _PrototypePageState extends State<PrototypePage>
 
   Future<void> _buy(String id) async {
     final p = StoryState.products[id]!;
+    if (id != 'reward' && p.$2 > data.available) return _notEnough(p.$1, p.$2);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -1893,7 +1921,7 @@ class _PrototypePageState extends State<PrototypePage>
       content: const SingleChildScrollView(
         child: Text(
           'Pick a goal of 1 to 12 months. Steady effort reaches the house by the end of it.\n\n'
-          'A goal is made of Stories. Each Story is a 3-week chapter (a 1-month goal is one 4-week Story) built from your own plan: timed activities and daily habits.\n\n'
+          'A goal is made of Stories. Each Story is a 3‑week chapter (a 1‑month goal is one 4‑week Story) built from your own plan: timed activities and daily habits.\n\n'
           'Record real effort and your character gets paid every week. The money is virtual, with 2026 Ontario tax estimates.\n\n'
           'Pay covers essentials and rent. The rest is for food, subscriptions, things for your room and better homes. Steady weeks earn raises. Your home, money and things carry over between Stories.\n\n'
           'Everything stays on your phone.',
@@ -2035,9 +2063,14 @@ class _StorySetupDialogState extends State<StorySetupDialog> {
           TextFormField(
             controller: outcome,
             decoration: const InputDecoration(
-              labelText: 'What will be ready at the end?',
+              labelText: 'What will you finish?',
             ),
             maxLength: 200,
+            // Wraps, so a longer answer is readable.
+            minLines: 1,
+            maxLines: 3,
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.next,
             validator: (v) =>
                 v!.trim().isEmpty ? 'Say what you want to finish' : null,
           ),

@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
@@ -79,4 +80,40 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets('before the first payday, Buy says when the money comes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final start = DateTime(2026, 9, 28);
+    final story = StoryState()
+      ..begin(
+        start,
+        name: 'Demo',
+        outcome: 'Screen',
+        reason: '',
+        nextMonday: false,
+      );
+    final box = Hive.box<dynamic>('account');
+    await box.put(StoryRepository.key, story.toMap());
+    await tester.pumpWidget(MaterialApp(home: PrototypePage(now: () => start)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shop'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Buy').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Not enough yet'), findsOneWidget);
+    expect(
+      find.text('Coffee is \$5.00. You have \$0.00.\nNext payday: Oct 5.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('-\$'), findsNothing);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(StoryRepository(box).state.ledger, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

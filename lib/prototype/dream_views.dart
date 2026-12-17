@@ -25,7 +25,7 @@ class DreamFields extends StatelessWidget {
         key: const ValueKey('dreamReward'),
         controller: reward,
         decoration: const InputDecoration(
-          labelText: 'A real reward for yourself (optional)',
+          labelText: 'A real reward (optional)',
           hintText: 'The monitor I’ll actually buy',
         ),
         maxLength: 60,

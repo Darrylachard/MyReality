@@ -886,7 +886,7 @@ class StoryState {
       throw ArgumentError('Choose where your story starts');
     }
     if (name.trim().isEmpty || outcome.trim().isEmpty) {
-      throw ArgumentError('Enter a goal and what will be ready at the end');
+      throw ArgumentError('Name your Story and say what you’ll finish');
     }
     if (goalMonths != null &&
         (goalMonths < Journey.minMonths || goalMonths > Journey.maxMonths)) {

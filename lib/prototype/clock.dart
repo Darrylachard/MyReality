@@ -97,6 +97,9 @@ abstract final class Clock {
   /// The coming-home caption ("Back home. 52 minutes done."); a session at
   /// home just ends ("Done. 52 minutes.").
   static String back(int minutes, {Place place = Place.gym}) {
+    if (minutes <= 0) {
+      return place.out ? 'Back home. No time added.' : 'Done. No time added.';
+    }
     final m = '$minutes minute${minutes == 1 ? '' : 's'}';
     return place.out ? 'Back home. $m done.' : 'Done. $m at home.';
   }
