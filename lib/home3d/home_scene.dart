@@ -1,6 +1,7 @@
 import 'dart:convert';
+import 'dart:io' show File, Platform;
 
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show debugPrint, kReleaseMode;
 import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:vector_math/vector_math.dart' as vm;
 
@@ -226,10 +227,29 @@ class HomeScene {
   static String resolve(String homeId) {
     const forced = String.fromEnvironment('MR_HOME');
     if (!kReleaseMode && ids.contains(forced)) return forced;
+    final file = _debugHomeFile();
+    if (file != null && ids.contains(file)) {
+      debugPrint('HomeScene: mr_home file forces $file (debug only).');
+      return file;
+    }
     return ids.contains(homeId) ? homeId : firstApartment;
   }
 
   static String get defaultId => resolve(firstApartment);
+
+  /// Debug builds only: a one-line file `mr_home` next to `mr_fixture`
+  /// (written with `adb shell run-as` on the test emulator) forces a home
+  /// without a rebuild. Release builds never read it.
+  static String? _debugHomeFile() {
+    if (kReleaseMode) return null;
+    try {
+      if (!Platform.isAndroid) return null;
+      final f = File('/data/user/0/com.darryl.myreality/app_flutter/mr_home');
+      return f.existsSync() ? f.readAsStringSync().trim() : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   factory HomeScene.fromJson(Map<String, dynamic> m) {
     final tv = m['tv'] as Map<String, dynamic>;

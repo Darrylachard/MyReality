@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_scene/scene.dart' show Scene;
 import 'package:material_ui/material_ui.dart';
 
+import '../Avatar/avatar_3d_look.dart';
 import '../Avatar/avatar_3d_view.dart';
 import '../Avatar/avatar_model.dart';
 import '../Avatar/avatar_widget.dart';
@@ -164,7 +165,12 @@ class _HomeRoomState extends State<HomeRoom>
       if (!mounted) return;
       setState(() {
         _home = home;
-        _stage = HomeStage(home, _dressing, initialDream: widget.dream)
+        _stage = HomeStage(
+          home,
+          _dressing,
+          initialDream: widget.dream,
+          momSkin: Avatar3dLook.of(widget.avatar).skin,
+        )
           ..addListener(_stageChanged);
       });
       _stage!
@@ -202,7 +208,12 @@ class _HomeRoomState extends State<HomeRoom>
 
   bool _arriving = false;
 
+  /// The delivery's street shot is on screen (the food isn't here yet).
+  bool _street = false;
+
   void _stageChanged() {
+    final street = (_stage?.delivering ?? false) && _stage!.showingStreet;
+    if (street != _street && mounted) setState(() => _street = street);
     final arriving = _stage?.arriving ?? false;
     if (arriving != _arriving && mounted) {
       setState(() => _arriving = arriving);
@@ -396,6 +407,11 @@ class _HomeRoomState extends State<HomeRoom>
     event: widget.event,
   );
 
+  /// A delivery is about to play or is on the street shot: the line under
+  /// the room must not say the food is here yet (task 17).
+  bool get _waitingForFood =>
+      _delivering ? _street : widget.playDelivery && _use3d && !_reduced;
+
   String get _label {
     final d = _dressing;
     final names = <String>[
@@ -450,6 +466,14 @@ class _HomeRoomState extends State<HomeRoom>
         ? (widget.arrival ?? _moment)
         : _moment;
     final clockLabel = widget.awayLabel;
+    // Clocked in away from home, after the trip: the place's own picture,
+    // not an empty bedroom (task 17). The room stays underneath, so a
+    // missing picture shows the room and coming home plays as before.
+    final atPlace =
+        clockLabel != null &&
+        !widget.workingAtHome &&
+        widget.place.out &&
+        moment == null;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -462,6 +486,16 @@ class _HomeRoomState extends State<HomeRoom>
               fit: StackFit.expand,
               children: [
                 room,
+                if (atPlace)
+                  Positioned.fill(
+                    child: Image.asset(
+                      'assets/home3d/places/${widget.place.name}/place.jpg',
+                      key: const ValueKey('placeStill'),
+                      fit: BoxFit.cover,
+                      semanticLabel: 'At ${widget.place.the}',
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
                 if (stage != null)
                   IgnorePointer(
                     child: ValueListenableBuilder<double>(
@@ -527,7 +561,7 @@ class _HomeRoomState extends State<HomeRoom>
                       ),
                     ),
                   ),
-                if (moment == null && !_delivering && !_movingIn)
+                if (moment == null && !_delivering && !_movingIn && !atPlace)
                   Positioned(
                     top: 8,
                     right: 8,
@@ -573,7 +607,8 @@ class _HomeRoomState extends State<HomeRoom>
               ],
             ),
           ),
-          if (widget.caption case final caption?)
+          if ((_waitingForFood ? 'Dinner’s on the way.' : widget.caption)
+              case final caption?)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
               child: Text(

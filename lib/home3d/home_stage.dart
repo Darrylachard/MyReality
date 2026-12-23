@@ -81,9 +81,18 @@ abstract final class MoveInTimeline {
 /// backdrops, with the character, the owned and fresh items, the TV screen
 /// and the delivery car as real 3D in front of them.
 class HomeStage extends Avatar3dStage {
-  HomeStage(this.home, HomeDressing dressing, {String initialDream = ''})
-    : _dressing = dressing,
-      _dream = initialDream;
+  HomeStage(
+    this.home,
+    HomeDressing dressing, {
+    String initialDream = '',
+    this.momSkin,
+  }) : _dressing = dressing,
+       _dream = initialDream;
+
+  /// The user's skin tone (light, tan, brown, deep): Mom wears the matching
+  /// skin so she looks related (task 17). Deep or null keeps her own
+  /// (middle-aged, dark-skinned) texture.
+  final String? momSkin;
 
   final HomeScene home;
   HomeDressing _dressing;
@@ -324,7 +333,12 @@ class HomeStage extends Avatar3dStage {
   /// shadows: they halve the frame rate).
   Future<void> _loadShadows() async {
     try {
-      final blob = await Texture2D.fromAsset('assets/avatar3d/shadow_blob.png');
+      final blob = _blob = await Texture2D.fromAsset(
+        'assets/avatar3d/shadow_blob.png',
+      );
+      for (final e in _items.entries) {
+        _addContactShadow(e.value, home.slots[e.key.slot]);
+      }
       Node shadow(String name, double w, double d, double alpha) => Node(
         name: name,
         mesh: Mesh(
@@ -346,6 +360,27 @@ class HomeStage extends Avatar3dStage {
     } catch (e) {
       debugPrint('HomeStage: no contact shadows. $e');
     }
+  }
+
+  Texture2D? _blob;
+
+  /// A soft shadow under a prop standing on the floor, so it sits on the
+  /// floor instead of hovering over it. Props on desks and shelves get none.
+  void _addContactShadow(Node node, HomeSlot? slot) {
+    final blob = _blob;
+    if (blob == null || slot == null || slot.position.y > 0.01) return;
+    if (node.getChildByName('prop.shadow') != null) return;
+    node.add(
+      Node(
+        name: 'prop.shadow',
+        mesh: Mesh(
+          PlaneGeometry(width: 0.7, depth: 0.5),
+          UnlitMaterial(colorTexture: blob)
+            ..alphaMode = AlphaMode.blend
+            ..baseColorFactor = vm.Vector4(0, 0, 0, 0.45),
+        ),
+      )..position = vm.Vector3(0, 0.005, 0),
+    );
   }
 
   /// Cut-outs of the room still in front of the character (a chair back).
@@ -385,6 +420,31 @@ class HomeStage extends Avatar3dStage {
     }
   }
 
+  /// Same body layout as the female character, so her skin textures fit.
+  /// Any failure keeps Mom's own skin.
+  Future<void> _matchMomSkin(Node mom) async {
+    final tone = momSkin;
+    if (tone == null || tone == 'deep') return;
+    try {
+      final skin = await Texture2D.fromAsset(
+        'assets/avatar3d/female/skin_$tone.jpg',
+      );
+      void visit(Node n) {
+        if (n.name == 'mom.body' && n.mesh != null) {
+          for (final p in n.mesh!.primitives) {
+            final m = p.material;
+            if (m is PhysicallyBasedMaterial) m.baseColorTexture = skin;
+          }
+        }
+        n.children.forEach(visit);
+      }
+
+      visit(mom);
+    } catch (e) {
+      debugPrint('HomeStage: Mom keeps her own skin. $e');
+    }
+  }
+
   /// Mom stands between the desk and the TV at Mom's place: a background figure
   /// with an idle loop only (no dialogue, no rules).
   Future<void> _loadMom() async {
@@ -401,6 +461,7 @@ class HomeStage extends Avatar3dStage {
         );
       final idle = mom.findAnimationByName('idle');
       if (idle != null) _momIdle = mom.createAnimationClip(idle)..loop = true;
+      await _matchMomSkin(mom);
       _mom = mom;
       _roomRoot.add(mom);
     } catch (e) {
@@ -554,6 +615,7 @@ class HomeStage extends Avatar3dStage {
       node
         ..position = slot.position.clone()
         ..rotation = vm.Quaternion.axisAngle(vm.Vector3(0, 1, 0), slot.yaw);
+      _addContactShadow(node, slot);
       _items[p] = node;
       _roomRoot.add(node);
     } catch (e) {
