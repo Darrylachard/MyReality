@@ -8,7 +8,7 @@ import '../design/reality_theme.dart';
 
 /// The build friends test (session 14).
 class AppInfo {
-  static const version = '0.9.0';
+  static const version = '0.9.1';
   static const label = 'Friend test';
   static String get line => '$version · $label';
 }
