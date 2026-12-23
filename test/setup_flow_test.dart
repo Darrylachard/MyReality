@@ -61,6 +61,35 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Home opens at the top after setup, even at 2x text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: RealityTheme.dark,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: PrototypePage(now: () => DateTime(2026, 11, 2, 9)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // At 2x the onboarding card scrolls to reach its buttons.
+    await walkFirstRun(tester, template: 'gym');
+    final note = find.text('\$30 to get you started. The Shop’s open.');
+    expect(note, findsOneWidget);
+    final top = tester.getTopLeft(note).dy;
+    expect(top, inInclusiveRange(0, 915));
+    expect(tester.getBottomLeft(note).dy, lessThanOrEqualTo(915));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('gym: 30 min by default, any time, back keeps what was typed', (
     tester,
   ) async {

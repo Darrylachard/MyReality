@@ -314,8 +314,10 @@ class _PrototypePageState extends State<PrototypePage>
     ),
   );
 
+  // Keyed on [StoryState.started] too: Home opens at the top once setup
+  // ends, not at the scroll position of the onboarding card.
   Widget page(List<Widget> children) => ListView(
-    key: ValueKey(tab),
+    key: ValueKey((tab, data.started)),
     padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
     children: children,
   );
@@ -698,9 +700,8 @@ class _PrototypePageState extends State<PrototypePage>
               children: [
                 Text(
                   DateFormat('EEEEE').format(date),
-                  textScaler: MediaQuery.textScalerOf(
-                    context,
-                  ).clamp(maxScaleFactor: 1.6),
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.6),
                   style: const TextStyle(
                     color: RealityTheme.muted,
                     fontSize: 11,
@@ -730,9 +731,8 @@ class _PrototypePageState extends State<PrototypePage>
                           fit: BoxFit.scaleDown,
                           child: Text(
                             '${date.day}',
-                            textScaler: MediaQuery.textScalerOf(
-                              context,
-                            ).clamp(maxScaleFactor: 1.2),
+                            textScaler: MediaQuery.textScalerOf(context)
+                                .clamp(maxScaleFactor: 1.2),
                             style: TextStyle(
                               fontSize: 12,
                               color: current
@@ -1398,31 +1398,38 @@ class _PrototypePageState extends State<PrototypePage>
           onTap: () => _stub(p),
         ),
     ]),
-    panel('Savings · ${data.reward}', [
-      line('Saved', '${dollars(data.savings)} / ${dollars(data.goalCents)}'),
-      LinearProgressIndicator(
-        value: (data.savings / data.goalCents).clamp(0.0, 1.0),
-      ),
-      const SizedBox(height: 14),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          FilledButton.tonal(
-            onPressed: busy || data.available == 0
-                ? null
-                : () => _transfer(true),
-            child: const Text('Move to savings'),
-          ),
-          OutlinedButton(
-            onPressed: busy || data.savings == 0
-                ? null
-                : () => _transfer(false),
-            child: const Text('Move to checking'),
-          ),
-        ],
-      ),
-    ]),
+    // The user's own reward if they named one; the old built-in default
+    // ("My upgraded workspace") read as coding-only.
+    panel(
+      data.dreamReward.trim().isEmpty
+          ? 'Savings'
+          : 'Savings · ${data.dreamReward.trim()}',
+      [
+        line('Saved', '${dollars(data.savings)} / ${dollars(data.goalCents)}'),
+        LinearProgressIndicator(
+          value: (data.savings / data.goalCents).clamp(0.0, 1.0),
+        ),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonal(
+              onPressed: busy || data.available == 0
+                  ? null
+                  : () => _transfer(true),
+              child: const Text('Move to savings'),
+            ),
+            OutlinedButton(
+              onPressed: busy || data.savings == 0
+                  ? null
+                  : () => _transfer(false),
+              child: const Text('Move to checking'),
+            ),
+          ],
+        ),
+      ],
+    ),
     SubscriptionsPanel(data: data, busy: busy, onCancel: _cancelSubscription),
     if (data.started)
       GettingTherePanel(
@@ -2229,4 +2236,3 @@ class RestoreConfirmDialog extends StatelessWidget {
     );
   }
 }
-

@@ -162,7 +162,18 @@ class _MinutesChooserState extends State<MinutesChooser> {
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(3),
               ],
+              // Darker fill and a thin outline: the theme's fill matches the
+              // plan card this sits on, so the field would vanish.
               decoration: InputDecoration(
+                fillColor: RealityTheme.surface,
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(color: RealityTheme.border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: const BorderSide(color: RealityTheme.accent),
+                ),
                 labelText: 'Minutes',
                 helperText: '${MinutesChooser.min} to ${MinutesChooser.max}',
                 errorText: _error,
