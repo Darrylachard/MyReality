@@ -147,8 +147,8 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
         child: FilledButton.icon(
+          // Teal like every other main button.
           style: FilledButton.styleFrom(
-            backgroundColor: ink,
             minimumSize: const Size.fromHeight(52),
           ),
           onPressed: () => Navigator.pop(context, avatar),
