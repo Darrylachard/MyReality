@@ -40,11 +40,16 @@ import 'raise_views.dart';
 import 'place_views.dart';
 import 'home_details.dart';
 import 'feedback.dart';
+import 'story_setup.dart';
+export 'story_setup.dart' show StorySetupFlow, setupRulesLine;
 import '../home3d/home_scene.dart' show HomeScene, HomeDressing, PropRequest;
 
 String dollars(int cents) =>
     NumberFormat.currency(symbol: r'$', decimalDigits: 2).format(cents / 100);
 String shortDate(DateTime date) => DateFormat('MMM d').format(date);
+
+/// "Mon, Dec 14": paydays and other dates people plan around.
+String dayDate(DateTime date) => DateFormat('EEE, MMM d').format(date);
 
 class PrototypePage extends StatefulWidget {
   const PrototypePage({
@@ -297,6 +302,8 @@ class _PrototypePageState extends State<PrototypePage>
         Expanded(child: Text(title)),
         const SizedBox(width: 12),
         Flexible(
+          // Tight: the value sits at the card edge, not mid-card.
+          fit: FlexFit.tight,
           child: Text(
             value,
             textAlign: TextAlign.right,
@@ -396,6 +403,24 @@ class _PrototypePageState extends State<PrototypePage>
     final ended = data.ended(now);
     return page([
       _welcome(),
+      if (data.started &&
+          !data.tipsSeen.contains('gift') &&
+          data.ledger.any((e) => e.id == StoryState.startGiftId))
+        _tip('gift', '\$30 to get you started. The Shop’s open.'),
+      // Once, on the first Story, after the money note.
+      if (data.started &&
+          data.history.isEmpty &&
+          data.work.isEmpty &&
+          data.clock == null &&
+          data.activities.any((a) => a.timed) &&
+          !data.tipsSeen.contains('clock') &&
+          (data.tipsSeen.contains('gift') ||
+              !data.ledger.any((e) => e.id == StoryState.startGiftId)))
+        _tip(
+          'clock',
+          'When you start for real, tap Clock in. '
+              'Tap Clock out when you’re done.',
+        ),
       if (data.needsGoalQuestion)
         GoalQuestionCard(
           busy: busy,
@@ -412,7 +437,6 @@ class _PrototypePageState extends State<PrototypePage>
       if (data.raises.length > data.raisesSeen)
         RaiseCard(
           data: data,
-          avatar: AvatarModel.fromMap(data.avatar),
           busy: busy,
           onDone: () => _change((s) => s.raisesSeen = s.raises.length),
         ),
@@ -425,10 +449,9 @@ class _PrototypePageState extends State<PrototypePage>
           onClockOut: busy ? null : () => _clockOut(),
           onCancel: busy ? null : _cancelClock,
         ),
-      if (!data.started && data.home == null && data.history.isEmpty)
+      if (_onboarding)
         OnboardingView(
           busy: busy,
-          onSkip: () => _begin(),
           onFinish: (startHome, templateId) async {
             await _avatar();
             if (mounted) {
@@ -527,9 +550,40 @@ class _PrototypePageState extends State<PrototypePage>
           ],
         ),
       ],
-      if (!data.started) _scene(),
+      // During onboarding the card is the one thing on screen.
+      if (!data.started && !_onboarding) _scene(),
     ]);
   }
+
+  bool get _onboarding =>
+      !data.started && data.home == null && data.history.isEmpty;
+
+  /// A one-line note shown once, until the user closes it.
+  Widget _tip(String id, String text) => Padding(
+    key: ValueKey('tip:$id'),
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: RealityTheme.elevated,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: RealityTheme.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: Text(text)),
+          IconButton(
+            key: ValueKey('tipClose:$id'),
+            tooltip: 'Close',
+            icon: const Icon(Icons.close, size: 20),
+            onPressed: busy
+                ? null
+                : () => _change((s) => s.tipsSeen = {...s.tipsSeen, id}),
+          ),
+        ],
+      ),
+    ),
+  );
 
   /// The finished Story's results and the way on (outside Details).
   Widget _cycleResults() => panel('Story results', [
@@ -644,6 +698,9 @@ class _PrototypePageState extends State<PrototypePage>
               children: [
                 Text(
                   DateFormat('EEEEE').format(date),
+                  textScaler: MediaQuery.textScalerOf(
+                    context,
+                  ).clamp(maxScaleFactor: 1.6),
                   style: const TextStyle(
                     color: RealityTheme.muted,
                     fontSize: 11,
@@ -666,13 +723,23 @@ class _PrototypePageState extends State<PrototypePage>
                         strokeWidth: 2,
                         backgroundColor: RealityTheme.elevated,
                       ),
-                      Text(
-                        '${date.day}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: current
-                              ? RealityTheme.accent
-                              : RealityTheme.muted,
+                      // Stays inside its circle at large text sizes.
+                      Padding(
+                        padding: const EdgeInsets.all(5),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '${date.day}',
+                            textScaler: MediaQuery.textScalerOf(
+                              context,
+                            ).clamp(maxScaleFactor: 1.2),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: current
+                                  ? RealityTheme.accent
+                                  : RealityTheme.muted,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -818,6 +885,8 @@ class _PrototypePageState extends State<PrototypePage>
         children: [
           const Expanded(child: Text('Streak')),
           Flexible(
+            // Tight: the value sits at the card edge, not mid-card.
+            fit: FlexFit.tight,
             child: Text(
               '${st.streak} days',
               textAlign: TextAlign.right,
@@ -1264,8 +1333,10 @@ class _PrototypePageState extends State<PrototypePage>
         dollars(data.checking),
         style: Theme.of(context).textTheme.headlineLarge,
       ),
-      line('Unpaid essentials', dollars(data.arrears)),
-      line('Available', dollars(data.available)),
+      // Each row only when it says something the balance doesn't.
+      if (data.arrears > 0) line('Unpaid essentials', dollars(data.arrears)),
+      if (data.available != data.checking)
+        line('Available', dollars(data.available)),
       if (data.arrears > 0 && data.checking > 0)
         OutlinedButton(
           onPressed: busy ? null : () => _change((s) => s.payArrears(now)),
@@ -1284,24 +1355,27 @@ class _PrototypePageState extends State<PrototypePage>
       else ...[
         line(
           data.ended(now) ? 'Final settlement' : 'Next payday',
-          shortDate(data.nextPayday),
+          dayDate(data.nextPayday),
         ),
-        line('Pending gross earnings', dollars(data.pendingGross)),
-        line('Current game wage', '${dollars(data.wageOn(now))}/hour'),
-        Text(
-          'Weekly pay · Essentials: '
+        line('Earned so far (before tax)', dollars(data.pendingGross)),
+        line('Hourly pay', dollars(data.wageOn(now))),
+        line(
+          'Essentials (basic living costs)',
           '${dollars(StoryState.essentialsPerDay)} per plan day',
         ),
         if (data.rentApplies && data.homeInfo != null)
-          Text(
-            'Then ${data.homeInfo!.id == Homes.momsPlace ? 'contribution to Mom' : 'rent'}: '
-            '${dollars(data.homeInfo!.weeklyRentCents)} / week',
+          line(
+            data.homeInfo!.id == Homes.momsPlace ? 'To Mom' : 'Rent',
+            '${dollars(data.homeInfo!.weeklyRentCents)} a week',
           ),
         const SizedBox(height: 8),
         RaiseProgressLine(data: data, now: now),
       ],
       const SizedBox(height: 8),
-      const Text('Simulated pay · CAD'),
+      const Text(
+        'Virtual money, in Canadian dollars.',
+        style: TextStyle(color: RealityTheme.muted),
+      ),
       const SizedBox(height: 16),
       Text('Pay statements', style: Theme.of(context).textTheme.titleMedium),
       if (data.stubs.isEmpty)
@@ -1313,8 +1387,13 @@ class _PrototypePageState extends State<PrototypePage>
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.receipt_long_outlined),
-          title: Text('${p.payday} · ${dollars(p.net)} net'),
-          subtitle: Text('${p.periodStart} – ${p.periodEnd}'),
+          title: Text(
+            '${dayDate(DateTime.parse(p.payday))} · ${dollars(p.net)} net',
+          ),
+          subtitle: Text(
+            '${shortDate(DateTime.parse(p.periodStart))} – '
+            '${shortDate(DateTime.parse(p.periodEnd))}',
+          ),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _stub(p),
         ),
@@ -1469,9 +1548,9 @@ class _PrototypePageState extends State<PrototypePage>
 
   Future<void> _begin({String? startHome, String? templateId}) async {
     final next = data.started && data.ended(now);
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (_) => StorySetupDialog(
+    final result = await showStorySetup(
+      context,
+      StorySetupFlow(
         askGoal: data.goalMonths == null,
         storyDays: Journey.storyDaysFor(data.goal),
         goalMonths: data.goalMonths,
@@ -1535,12 +1614,13 @@ class _PrototypePageState extends State<PrototypePage>
     if (result == null || !mounted) return;
     final submittedAt = now;
     var earnedGross = 0;
+    var hadPay = false;
     var earnedHours = 0.0;
     WorkEntry? savedEntry;
-    final previousEvent = reactionEvent;
     final saved = await _change((s) {
       final previous = s.entry(openedDay);
       final previousGross = previous == null ? 0 : s.grossFor(previous);
+      hadPay = previousGross > 0;
       final previousHours = s.payFraction(previous) * 8;
       s.recordDay(
         submittedAt,
@@ -1562,11 +1642,9 @@ class _PrototypePageState extends State<PrototypePage>
         welcomeBack: data.welcomeBack(savedEntry!.day),
         earnedGross: earnedGross,
         earnedHours: earnedHours,
+        payday: data.nextPayday,
+        more: hadPay,
         note: savedEntry!.note,
-        avatar: AvatarModel.fromMap(data.avatar),
-        reaction: reactionEvent > previousEvent
-            ? reaction
-            : AvatarReaction.neutral,
       ),
     );
   }
@@ -1598,11 +1676,12 @@ class _PrototypePageState extends State<PrototypePage>
     final activity = data.clockActivity;
     late ClockResult result;
     var earnedGross = 0;
+    var hadPay = false;
     var earnedHours = 0.0;
-    final previousEvent = reactionEvent;
     final saved = await _change((s) {
       final previous = s.entry(day);
       final previousGross = previous == null ? 0 : s.grossFor(previous);
+      hadPay = previousGross > 0;
       final previousHours = s.payFraction(previous) * 8;
       result = s.clockOut(submittedAt, end: end);
       final after = s.entry(day);
@@ -1642,11 +1721,9 @@ class _PrototypePageState extends State<PrototypePage>
         welcomeBack: data.welcomeBack(entry.day),
         earnedGross: earnedGross,
         earnedHours: earnedHours,
+        payday: data.nextPayday,
+        more: hadPay,
         note: entry.note,
-        avatar: AvatarModel.fromMap(data.avatar),
-        reaction: reactionEvent > previousEvent
-            ? reaction
-            : AvatarReaction.neutral,
       ),
     );
     if (!_roomShown || activity?.place == Place.home) {
@@ -1948,217 +2025,6 @@ String _daySummary(StoryState s, WorkEntry e) {
   ].join(' · ');
 }
 
-class StorySetupDialog extends StatefulWidget {
-  const StorySetupDialog({
-    super.key,
-    this.askGoal = false,
-    this.storyDays = 21,
-    this.goalMonths,
-    this.askStart = false,
-    this.initial,
-    this.startHome,
-    this.templateId,
-    this.dream = '',
-    this.dreamReward = '',
-    this.commute = Commute.walk,
-  });
-
-  /// How the user usually gets there (life state).
-  final Commute commute;
-
-  /// The dream so far (carries over between Stories).
-  final String dream, dreamReward;
-
-  /// First Story only: ask where the story starts.
-  final bool askStart;
-
-  /// No goal length yet: ask how long the goal is (next to the dream).
-  final bool askGoal;
-
-  /// The Story's length when the goal isn't asked here.
-  final int storyDays;
-
-  /// The goal length when it isn't asked here.
-  final int? goalMonths;
-
-  /// Prefill (title, outcome, why, activities) for the next Story.
-  final Map<String, dynamic>? initial;
-
-  /// Picked during onboarding.
-  final String? startHome;
-  final String? templateId;
-  @override
-  State<StorySetupDialog> createState() => _StorySetupDialogState();
-}
-
-class _StorySetupDialogState extends State<StorySetupDialog> {
-  final form = GlobalKey<FormState>();
-  late final defaults = storyDefaults(widget.templateId);
-  late final title = TextEditingController(
-    text: widget.initial?['title'] ?? defaults.$1,
-  );
-  late final outcome = TextEditingController(
-    text: widget.initial?['outcome'] ?? defaults.$2,
-  );
-  late final why = TextEditingController(text: widget.initial?['why'] ?? '');
-  late final dream = TextEditingController(text: widget.dream);
-  late final reward = TextEditingController(text: widget.dreamReward);
-  late List<Activity> plan = List.of(
-    (widget.initial?['activities'] as List<Activity>?) ??
-        defaultPlan(widget.templateId),
-  );
-  String? planError;
-  late Commute commute = widget.commute;
-  bool nextMonday = false;
-  int goalMonths = Journey.defaultMonths;
-  late String startHome = widget.startHome ?? Homes.firstApartment;
-
-  int get _storyDays =>
-      widget.askGoal ? Journey.storyDaysFor(goalMonths) : widget.storyDays;
-  int get _weeks => _storyDays ~/ 7;
-  @override
-  void dispose() {
-    title.dispose();
-    outcome.dispose();
-    why.dispose();
-    dream.dispose();
-    reward.dispose();
-    super.dispose();
-  }
-
-  String get _rules => setupRulesLine(
-    goalMonths: widget.askGoal ? goalMonths : widget.goalMonths,
-    storyDays: _storyDays,
-    plan: plan,
-  );
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    // Title and form scroll together so large text fits short screens.
-    scrollable: true,
-    title: Text(
-      widget.initial != null
-          ? 'Your next $_weeks-week Story'
-          : 'Your $_weeks-week Story',
-    ),
-    content: Form(
-      key: form,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (widget.askStart) ...[
-            StartHomeChooser(
-              value: startHome,
-              onChanged: (v) => setState(() => startHome = v),
-            ),
-            const SizedBox(height: 8),
-          ],
-          TextFormField(
-            controller: title,
-            decoration: const InputDecoration(labelText: 'Story name'),
-            maxLength: 100,
-            validator: (v) => v!.trim().isEmpty ? 'Name your Story' : null,
-          ),
-          TextFormField(
-            controller: outcome,
-            decoration: const InputDecoration(
-              labelText: 'What will you finish?',
-            ),
-            maxLength: 200,
-            // Wraps, so a longer answer is readable.
-            minLines: 1,
-            maxLines: 3,
-            keyboardType: TextInputType.text,
-            textInputAction: TextInputAction.next,
-            validator: (v) =>
-                v!.trim().isEmpty ? 'Say what you want to finish' : null,
-          ),
-          PlanEditor(
-            plan: plan,
-            onChanged: (v) => setState(() {
-              plan = v;
-              planError = null;
-            }),
-          ),
-          if (planError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                planError!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          if (plan.any((a) => a.timed && a.place.out)) ...[
-            const SizedBox(height: 12),
-            CommutePicker(
-              value: commute,
-              onChanged: (v) => setState(() => commute = v),
-            ),
-          ],
-          const SizedBox(height: 8),
-          if (widget.askGoal) ...[
-            GoalLengthPicker(
-              months: goalMonths,
-              onChanged: (v) => setState(() => goalMonths = v),
-            ),
-            const SizedBox(height: 12),
-          ],
-          DreamFields(dream: dream, reward: reward),
-          TextFormField(
-            controller: why,
-            decoration: const InputDecoration(
-              labelText: 'Why this matters (optional)',
-            ),
-            maxLength: 400,
-            maxLines: 2,
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Start next Monday'),
-            subtitle: const Text('Off: start today'),
-            value: nextMonday,
-            onChanged: (v) => setState(() => nextMonday = v),
-          ),
-          Text(_rules),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () {
-          String? problem;
-          try {
-            StoryState.validatePlan(plan);
-          } on ArgumentError catch (e) {
-            problem = '${e.message}';
-          }
-          setState(() => planError = problem);
-          if (form.currentState!.validate() && problem == null) {
-            Navigator.pop(context, {
-              'title': title.text,
-              'outcome': outcome.text,
-              'why': why.text,
-              'activities': plan,
-              'nextMonday': nextMonday,
-              'startHome': startHome,
-              'dream': dream.text.trim(),
-              'dreamReward': reward.text.trim(),
-              if (widget.askGoal) 'goalMonths': goalMonths,
-              'commute': commute.name,
-            });
-          }
-        },
-        child: const Text('Start my Story'),
-      ),
-    ],
-  );
-}
-
 class TransferDialog extends StatefulWidget {
   final int maximum;
   const TransferDialog({super.key, required this.maximum});
@@ -2310,6 +2176,8 @@ class RestoreConfirmDialog extends StatelessWidget {
         Expanded(child: Text(label)),
         const SizedBox(width: 12),
         Flexible(
+          // Tight: the value sits at the card edge, not mid-card.
+          fit: FlexFit.tight,
           flex: 2,
           child: Text(
             value,
@@ -2362,22 +2230,3 @@ class RestoreConfirmDialog extends StatelessWidget {
   }
 }
 
-/// The setup dialog's summary: "3-month goal, made of 3-week Stories · Plan
-/// days Mon–Fri" and the Story reward.
-String setupRulesLine({
-  required int? goalMonths,
-  required int storyDays,
-  required List<Activity> plan,
-}) {
-  final timed = plan.where((a) => a.timed);
-  final days = {for (final a in timed.isEmpty ? plan : timed) ...a.days};
-  final weeks = storyDays ~/ 7;
-  final goal = goalMonths == null
-      ? 'This Story: a $weeks-week chapter'
-      : storyDays >= Journey.daysFor(goalMonths)
-      ? '$goalMonths-month goal: one $weeks-week Story'
-      : '$goalMonths-month goal, made of $weeks-week Stories';
-  return '$goal · Plan days ${days.isEmpty ? '–' : daysLabel(days)}\n'
-      'Story reward: save \$400, finish what you set out to do, '
-      'and do 80% of your plan';
-}

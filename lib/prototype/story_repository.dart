@@ -64,6 +64,8 @@ class StoryRepository {
       jsonDecode(jsonEncode(backup.toMap())) as Map,
     );
     next.settle(now);
+    // A restored backup never gets the one-time moving-in money.
+    next.startGiftDone = true;
     final hadSave = box.containsKey(key);
     final original = box.get(key);
     final hadCopy = box.containsKey(beforeRestoreKey);

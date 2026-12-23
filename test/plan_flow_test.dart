@@ -8,6 +8,8 @@ import 'package:projects/prototype/prototype_page.dart';
 import 'package:projects/prototype/story_repository.dart';
 import 'package:projects/prototype/story_state.dart';
 
+import 'support/first_run.dart';
+
 void main() {
   setUp(() async {
     await Hive.openBox<dynamic>('account', bytes: Uint8List(0));
@@ -19,7 +21,7 @@ void main() {
   StoryState saved() =>
       StoryState.fromMap(Hive.box<dynamic>('account').get(StoryRepository.key));
 
-  testWidgets('skip onboarding, add a habit, start, check it on Today', (
+  testWidgets('first run, add a habit, start, check it on Today', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(412, 915);
@@ -35,13 +37,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Your effort builds your life'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('introNext')));
-    await tester.pumpAndSettle();
-    expect(find.text('Pick where you start'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('introSkip')));
-    await tester.pumpAndSettle();
-
-    // Story setup: default plan is one timed activity; add a habit.
+    await walkFirstRun(tester, start: false);
+    // Back to step 1: the plan has the activity picked (Coding); add a habit.
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const ValueKey('setupBack')));
+      await tester.pumpAndSettle();
+    }
     expect(find.text('Your daily plan'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('addHabit')));
     await tester.pumpAndSettle();
@@ -52,8 +53,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('activitySave')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('plan:bed')), findsOneWidget);
-    await tester.tap(find.text('Start my Story'));
-    await tester.pumpAndSettle();
+    await finishSetup(tester);
     expect(saved().activities.map((a) => a.id), ['coding', 'bed']);
 
     // Today panel: tap the habit to check it.

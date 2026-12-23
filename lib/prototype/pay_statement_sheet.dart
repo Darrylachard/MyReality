@@ -270,6 +270,8 @@ class PayStatementSheet extends StatelessWidget {
         Expanded(child: Text(label)),
         const SizedBox(width: 12),
         Flexible(
+          // Tight: the value sits at the card edge, not mid-card.
+          fit: FlexFit.tight,
           child: Text(
             value,
             textAlign: TextAlign.right,

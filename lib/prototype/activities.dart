@@ -169,48 +169,52 @@ class ActivityTemplate {
 class ActivityTemplates {
   ActivityTemplates._();
 
+  /// Every new timed activity starts at 30 minutes; the user picks their
+  /// own time (15–480). Existing saves keep their plan.
+  static const startMinutes = 30;
+
   static const timed = [
     ActivityTemplate(
       'gym',
       'Gym',
       ActivityKind.timed,
       PropCategory.fitness,
-      minutes: 60,
+      minutes: ActivityTemplates.startMinutes,
     ),
     ActivityTemplate(
       'study',
       'Study',
       ActivityKind.timed,
       PropCategory.study,
-      minutes: 90,
+      minutes: ActivityTemplates.startMinutes,
     ),
     ActivityTemplate(
       'coding',
       'Coding',
       ActivityKind.timed,
       PropCategory.tech,
-      minutes: 120,
+      minutes: ActivityTemplates.startMinutes,
     ),
     ActivityTemplate(
       'business',
       'Work on my business',
       ActivityKind.timed,
       PropCategory.business,
-      minutes: 90,
+      minutes: ActivityTemplates.startMinutes,
     ),
     ActivityTemplate(
       'creative',
       'Creative practice',
       ActivityKind.timed,
       PropCategory.creative,
-      minutes: 45,
+      minutes: ActivityTemplates.startMinutes,
     ),
     ActivityTemplate(
       'reading',
       'Reading',
       ActivityKind.timed,
       PropCategory.study,
-      minutes: 30,
+      minutes: ActivityTemplates.startMinutes,
     ),
   ];
 

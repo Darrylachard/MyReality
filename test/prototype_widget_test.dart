@@ -1,3 +1,4 @@
+import 'support/first_run.dart';
 import 'package:projects/design/reality_theme.dart';
 import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
@@ -79,10 +80,7 @@ void main() {
         ),
       );
       await settleUi(tester);
-      await tester.tap(find.byKey(const ValueKey('introSkip')));
-      await settleUi(tester);
-      await tester.tap(find.text('Start my Story'));
-      await settleUi(tester);
+      await walkFirstRun(tester);
       expect(tester.takeException(), isNull);
       var saved = StoryState.fromMap(
         Hive.box<dynamic>('account').get(StoryRepository.key),
@@ -96,7 +94,8 @@ void main() {
       await settleUi(tester);
       await tester.tap(find.text('Record today'));
       await settleUi(tester);
-      await tester.enterText(find.byType(TextFormField).first, '60');
+      // Half of the 30-minute plan every new activity starts with.
+      await tester.enterText(find.byType(TextFormField).first, '15');
       await tester.enterText(
         find.byType(TextFormField).last,
         'Built the first screen',
@@ -107,9 +106,10 @@ void main() {
         Hive.box<dynamic>('account').get(StoryRepository.key),
       );
       expect(saved.pendingGross, 6880);
-      expect(saved.checking, 0);
+      // Only the one-time moving-in money: pay arrives on payday.
+      expect(saved.checking, StoryState.startGiftCents);
       expect(find.text('Solid Progress'), findsWidgets);
-      expect(find.text(r'+$68.80 pending gross'), findsOneWidget);
+      expect(find.text(r'You earned $68.80 today'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await settleUi(tester);
       await tester.tap(find.text('Account'));
@@ -124,6 +124,7 @@ void main() {
     tester,
   ) async {
     final s = StoryState()
+      ..startGiftDone = true
       ..begin(
         DateTime(2026, 9, 28),
         name: 'Build',
@@ -149,12 +150,12 @@ void main() {
     await settleUi(tester);
     expect(find.text(r'$253.14'), findsWidgets); // - $20 rent
     await tester.scrollUntilVisible(
-      find.text('2026-10-05 · \$573.14 net'),
+      find.text('Mon, Oct 5 · \$573.14 net'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
     await settleUi(tester);
-    await tester.tap(find.text('2026-10-05 · \$573.14 net'));
+    await tester.tap(find.text('Mon, Oct 5 · \$573.14 net'));
     await settleUi(tester);
     expect(find.text('Net deposited'), findsOneWidget);
     expect(find.text('Federal income tax'), findsOneWidget);

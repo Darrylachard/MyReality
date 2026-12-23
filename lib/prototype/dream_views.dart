@@ -2,11 +2,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../design/reality_theme.dart';
 import 'pace.dart';
+import 'plan_views.dart' show nearLimitCounter;
 
 /// The dream and an optional real reward (Story setup and the edit dialog).
 class DreamFields extends StatelessWidget {
-  const DreamFields({super.key, required this.dream, required this.reward});
+  const DreamFields({
+    super.key,
+    required this.dream,
+    required this.reward,
+    this.markOptional = true,
+  });
   final TextEditingController dream, reward;
+
+  /// False when the screen already says these are optional, once.
+  final bool markOptional;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -15,20 +24,25 @@ class DreamFields extends StatelessWidget {
       TextFormField(
         key: const ValueKey('dreamField'),
         controller: dream,
-        decoration: const InputDecoration(
-          labelText: 'Your dream (optional)',
+        decoration: InputDecoration(
+          labelText: markOptional ? 'Your dream (optional)' : 'Your dream',
           hintText: 'Launch my app · Run a 5K · Move out for real',
         ),
         maxLength: 60,
+        buildCounter: nearLimitCounter,
       ),
+      const SizedBox(height: 8),
       TextFormField(
         key: const ValueKey('dreamReward'),
         controller: reward,
-        decoration: const InputDecoration(
-          labelText: 'A real reward (optional)',
+        decoration: InputDecoration(
+          labelText: markOptional
+              ? 'A real reward (optional)'
+              : 'A real reward',
           hintText: 'The monitor I’ll actually buy',
         ),
         maxLength: 60,
+        buildCounter: nearLimitCounter,
       ),
     ],
   );

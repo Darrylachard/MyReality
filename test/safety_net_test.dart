@@ -16,6 +16,8 @@ final mon = DateTime(2026, 11, 2);
 DateTime day(int i) => addDays(mon, i);
 
 StoryState story() => StoryState()
+  // No one-time moving-in money here: economy rules only (start_gift_test).
+  ..startGiftDone = true
   ..begin(
     mon,
     name: 'Plan',

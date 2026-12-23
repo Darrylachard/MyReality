@@ -6,7 +6,9 @@ import 'package:projects/prototype/homes.dart';
 import 'package:projects/prototype/story_state.dart';
 
 StoryState fresh(DateTime start, {String startHome = Homes.firstApartment}) =>
-    StoryState()..begin(
+    StoryState()
+      ..startGiftDone = true
+      ..begin(
       start,
       name: 'Ship MyReality',
       outcome: 'Friend tests the app',

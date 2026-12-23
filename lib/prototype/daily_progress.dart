@@ -1,6 +1,6 @@
 /// Recognition only: changing these thresholds must not change payroll rules.
 enum DailyState {
-  notRecorded('Not recorded yet'),
+  notRecorded('Not started yet'),
   started('Started'),
   showedUp('Showed Up'),
   solidProgress('Solid Progress'),

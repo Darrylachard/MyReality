@@ -19,8 +19,18 @@ void main() {
       final look = Avatar3dLook.of(AvatarModel.fromMap(null));
       expect(look.character, 'male');
       expect(look.skin, 'light');
-      expect(look.hair, 'locs'); // default style "dreads" (Locs)
+      // A new user starts with short hair (task 17).
+      expect(look.hair, 'short');
       expect(look.skinAsset, 'assets/avatar3d/male/skin_light.jpg');
+    });
+
+    test('a saved avatar without hair keeps the Locs it always showed', () {
+      final model = AvatarModel.fromMap({'body': 'M', 'skin': 'tan'});
+      expect(model.hairStyle, 'dreads');
+      expect(Avatar3dLook.of(model).hair, 'locs');
+      // A full save keeps its own hair.
+      expect(AvatarModel.fromMap({'hair': 'dreads'}).hairStyle, 'dreads');
+      expect(AvatarModel().hairStyle, 'short');
     });
 
     test('a full save from the 2D editor', () {

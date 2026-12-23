@@ -12,6 +12,7 @@ void main() {
   setUp(() async {
     final box = await Hive.openBox<dynamic>('account', bytes: Uint8List(0));
     final s = StoryState()
+      ..startGiftDone = true
       ..begin(
         day,
         name: 'Build',
@@ -56,32 +57,32 @@ void main() {
         (
           15,
           'Showed Up',
-          r'+$34.40 pending gross',
-          '+2.00 simulated work hours',
+          r'You earned $34.40 today',
+          'Paid Mon, Oct 5, before tax and bills',
         ),
         (
           30,
           'Solid Progress',
-          r'+$34.40 pending gross',
-          '+2.00 simulated work hours',
+          r'You earned $34.40 more today',
+          'Paid Mon, Oct 5, before tax and bills',
         ),
         (
           60,
           'Target Met',
-          r'+$68.80 pending gross',
-          '+4.00 simulated work hours',
+          r'You earned $68.80 more today',
+          'Paid Mon, Oct 5, before tax and bills',
         ),
         (
           100,
           'Target Met',
-          r'+$0.00 pending gross',
-          '+0.00 simulated work hours',
+          'No extra pay: today’s plan is already paid',
+          null,
         ),
         (
           100,
           'Target Met',
-          r'+$0.00 pending gross',
-          '+0.00 simulated work hours',
+          'No extra pay: today’s plan is already paid',
+          null,
         ),
       ]) {
         final existing = StoryRepository(
@@ -105,7 +106,11 @@ void main() {
           findsOneWidget,
         );
         expect(find.text(sample.$3), findsOneWidget);
-        expect(find.text(sample.$4), findsOneWidget);
+        if (sample.$4 case final paid?) {
+          expect(find.text(paid), findsOneWidget);
+        } else {
+          expect(find.textContaining('before tax and bills'), findsNothing);
+        }
         expect(
           find.text('${sample.$1} min'),
           findsOneWidget,

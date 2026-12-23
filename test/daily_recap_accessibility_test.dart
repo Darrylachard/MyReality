@@ -1,7 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:projects/Avatar/avatar_model.dart';
-import 'package:projects/Avatar/avatar_widget.dart';
 import 'package:projects/prototype/daily_progress.dart';
 import 'package:projects/prototype/daily_recap_dialog.dart';
 
@@ -41,8 +39,6 @@ void main() {
                       earnedHours: 4,
                       note:
                           'Finished an important screen and reviewed the result.',
-                      avatar: AvatarModel(),
-                      reaction: AvatarReaction.solidProgress,
                     ),
                   ),
                   child: const Text('Recap'),

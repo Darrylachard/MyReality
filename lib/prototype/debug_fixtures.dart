@@ -37,7 +37,19 @@ class DebugFixture {
   final DateTime now;
 }
 
+/// Sample saves model existing users: no one-time moving-in money in them
+/// (a new user's first Story, from `start`, still gets it at runtime).
 DebugFixture? debugFixture(String name) {
+  final was = StoryState.startGiftEnabled;
+  StoryState.startGiftEnabled = false;
+  try {
+    return _fixture(name);
+  } finally {
+    StoryState.startGiftEnabled = was;
+  }
+}
+
+DebugFixture? _fixture(String name) {
   // male_<fixture> / female_<fixture>: the same fixture with that body
   // (session 14: both characters checked on every trip).
   for (final (prefix, body) in [('male_', 'M'), ('female_', 'F')]) {
@@ -143,6 +155,50 @@ DebugFixture? debugFixture(String name) {
       return DebugFixture(s, next);
     case 'start': // brand-new user: the start-home choice
       return DebugFixture(StoryState(), payday);
+    case 'props': // every activity prop earned, top level (C2 checks)
+      final s = StoryState()
+        ..begin(
+          start,
+          name: 'Every prop',
+          outcome: 'All props out',
+          reason: '',
+          nextMonday: false,
+          activities: [_t('gym')],
+          goalMonths: 3,
+        );
+      s.propsEarned.addAll(const [
+        'water_bottle',
+        'dumbbells',
+        'yoga_mat',
+        'kettlebell',
+        'exercise_ball',
+        'weight_bench',
+        'sticky_notes',
+        'mech_keyboard',
+        'second_monitor',
+        'pc_tower',
+        'circuit_board',
+        'server_shelf',
+        'notepads',
+        'book_stack',
+        'backpack',
+        'bookshelf',
+        'bookshelf_full',
+        'chalkboard',
+        'planner',
+        'phone_stand',
+        'shipping_boxes',
+        'ring_light',
+        'plan_board',
+        'product_shelf',
+        'headphones',
+        'camera',
+        'guitar',
+        'easel',
+        'tripod_camera',
+        'piano',
+      ]);
+      return DebugFixture(s, DateTime(2026, 12, 7, 18, 30));
     case 'old_save': // a Story from before goal lengths: asked once
       final s = paidWeek()..goalMonths = null;
       s.journeyStartKey = null;

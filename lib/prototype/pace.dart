@@ -53,6 +53,7 @@ class Pace {
         .where(
           (e) =>
               (e.account == 'checking' || e.account == 'savings') &&
+              e.category != 'gift' &&
               e.day.compareTo(from) >= 0 &&
               e.day.compareTo(to) < 0,
         )
@@ -159,7 +160,7 @@ class Pace {
 
     // 3. Money for the deposit (and rent on hold).
     final deposit = s.depositFor(next);
-    final have = s.savings + s.available;
+    final have = math.max(0, s.savings + s.available - s.giftUnspent);
     final gap = math.max(0, deposit + s.rentOwed - have);
     final gain = weeklyGain(s, now);
     notes.add(

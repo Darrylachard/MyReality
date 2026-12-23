@@ -29,9 +29,154 @@ String daysLabel(Set<int> days) {
   return d.map((i) => _dayNames[i - 1]).join(', ');
 }
 
+/// "60 min · Mon–Fri · Library"; the place is left out when the name
+/// already says it ("Gym" at the Gym).
 String activitySummary(Activity a) => a.timed
-    ? '${a.minutes} min · ${daysLabel(a.days)} · ${a.place.label}'
+    ? [
+        '${a.minutes} min',
+        daysLabel(a.days),
+        if (!_sameWords(a.place.label, a.name)) a.place.label,
+      ].join(' · ')
     : 'Habit · ${daysLabel(a.days)}';
+
+bool _sameWords(String a, String b) =>
+    a.trim().toLowerCase() == b.trim().toLowerCase();
+
+/// A character counter that only shows near the limit (it collided with
+/// field labels when always on).
+Widget? nearLimitCounter(
+  BuildContext context, {
+  required int currentLength,
+  required bool isFocused,
+  required int? maxLength,
+}) {
+  if (maxLength == null || currentLength < maxLength * .8) return null;
+  return Text(
+    '$currentLength/$maxLength',
+    style: const TextStyle(color: RealityTheme.muted, fontSize: 12),
+  );
+}
+
+/// "How long, on a normal day?": quick choices and a custom amount. Any
+/// whole number from 15 to 480 works.
+class MinutesChooser extends StatefulWidget {
+  const MinutesChooser({
+    super.key,
+    required this.minutes,
+    required this.onChanged,
+    this.keyPrefix = '',
+  });
+  final int minutes;
+  final ValueChanged<int> onChanged;
+  final String keyPrefix;
+
+  static const quick = [15, 30, 45, 60, 90];
+  static const min = 15, max = 480;
+
+  /// Checked against the pay code: a day pays on the share of its plan
+  /// done (`StoryState.payFraction`), so a finished short plan pays a full
+  /// day, like a finished long one.
+  static const note =
+      'Pick what you can really do. Finishing a short plan pays the same '
+      'as finishing a long one.';
+
+  @override
+  State<MinutesChooser> createState() => _MinutesChooserState();
+}
+
+class _MinutesChooserState extends State<MinutesChooser> {
+  late bool custom = !MinutesChooser.quick.contains(widget.minutes);
+  late final text = TextEditingController(
+    text: custom ? '${widget.minutes}' : '',
+  );
+
+  @override
+  void didUpdateWidget(MinutesChooser old) {
+    super.didUpdateWidget(old);
+    // Changed from outside (the edit dialog): show it the same way.
+    if (widget.minutes != old.minutes &&
+        widget.minutes != int.tryParse(text.text)) {
+      custom = !MinutesChooser.quick.contains(widget.minutes);
+      text.text = custom ? '${widget.minutes}' : '';
+    }
+  }
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
+
+  String? get _error {
+    if (!custom) return null;
+    final m = int.tryParse(text.text);
+    return m == null || m < MinutesChooser.min || m > MinutesChooser.max
+        ? 'Choose ${MinutesChooser.min} to ${MinutesChooser.max} minutes'
+        : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = widget.keyPrefix;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('How long, on a normal day?'),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final m in MinutesChooser.quick)
+              ChoiceChip(
+                key: ValueKey('minutes:$k$m'),
+                showCheckmark: false,
+                label: Text('$m min'),
+                selected: !custom && widget.minutes == m,
+                onSelected: (_) {
+                  setState(() => custom = false);
+                  widget.onChanged(m);
+                },
+              ),
+            ChoiceChip(
+              key: ValueKey('minutes:${k}other'),
+              showCheckmark: false,
+              label: const Text('Other'),
+              selected: custom,
+              onSelected: (_) => setState(() {
+                custom = true;
+                text.text = '${widget.minutes}';
+              }),
+            ),
+          ],
+        ),
+        if (custom)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextField(
+              key: ValueKey('minutes:${k}custom'),
+              controller: text,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(3),
+              ],
+              decoration: InputDecoration(
+                labelText: 'Minutes',
+                helperText: '${MinutesChooser.min} to ${MinutesChooser.max}',
+                errorText: _error,
+              ),
+              onChanged: (v) {
+                setState(() {});
+                widget.onChanged(int.tryParse(v) ?? 0);
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 IconData activityIcon(Activity a) => categoryIcon(a.category);
 
@@ -57,15 +202,17 @@ IconData categoryIcon(PropCategory c) => switch (c) {
 };
 
 /// The starting plan for a template picked during onboarding.
+/// No template: an empty plan (nothing the user didn't pick).
 List<Activity> defaultPlan(String? templateId) {
+  if (templateId == null) return [];
   if (templateId == 'habits') {
     return [
       for (final id in ['bed', 'shower', 'clean', 'water'])
         ActivityTemplates.byId(id)!.make(),
     ];
   }
-  final t = ActivityTemplates.byId(templateId ?? 'coding');
-  return [(t ?? ActivityTemplates.byId('coding')!).make()];
+  final t = ActivityTemplates.byId(templateId);
+  return t == null ? [] : [t.make()];
 }
 
 /// Seven day toggles.
@@ -75,9 +222,13 @@ class DayChips extends StatelessWidget {
     required this.days,
     required this.onChanged,
     this.allowed,
+    this.keyPrefix = '',
   });
   final Set<int> days;
   final ValueChanged<Set<int>> onChanged;
+
+  /// Keeps keys unique when several day rows are on one screen.
+  final String keyPrefix;
 
   /// Days that may be picked (null = all).
   final Set<int>? allowed;
@@ -99,7 +250,7 @@ class DayChips extends StatelessWidget {
               enabled: enabled,
               excludeSemantics: true,
               child: InkResponse(
-                key: ValueKey('day:$i'),
+                key: ValueKey('day:$keyPrefix$i'),
                 radius: 24,
                 onTap: enabled
                     ? () => onChanged(on ? days.difference({i}) : {...days, i})
@@ -170,6 +321,88 @@ class PlanEditor extends StatelessWidget {
     ]);
   }
 
+  void _replace(Activity a) =>
+      onChanged([for (final b in plan) b.id == a.id ? a : b]);
+
+  /// A timed activity: its time and days right here, so they are easy to
+  /// see and change.
+  Widget _timedCard(BuildContext context, Activity a) {
+    final where = _sameWords(a.place.label, a.name) ? null : a.place.label;
+    return Container(
+      key: ValueKey('plan:${a.id}'),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(14, 6, 6, 14),
+      decoration: BoxDecoration(
+        color: RealityTheme.elevated,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: RealityTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(activityIcon(a), color: RealityTheme.accent),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      a.name,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    if (where != null)
+                      Text(
+                        where,
+                        style: const TextStyle(
+                          color: RealityTheme.muted,
+                          fontSize: 13,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                key: ValueKey('edit:${a.id}'),
+                tooltip: 'Change ${a.name}',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => _edit(context, existing: a),
+              ),
+              IconButton(
+                tooltip: 'Remove ${a.name}',
+                icon: const Icon(Icons.close),
+                onPressed: () => onChanged([...plan]..remove(a)),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                MinutesChooser(
+                  key: ValueKey('chooser:${a.id}'),
+                  keyPrefix: '${a.id}:',
+                  minutes: a.minutes,
+                  onChanged: (m) => _replace(a.copyWith(minutes: m)),
+                ),
+                const SizedBox(height: 12),
+                const Text('Days'),
+                const SizedBox(height: 6),
+                DayChips(
+                  keyPrefix: '${a.id}:',
+                  days: a.days,
+                  onChanged: (d) => _replace(a.copyWith(days: d)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final timed = plan.where((a) => a.timed).toList();
@@ -196,9 +429,24 @@ class PlanEditor extends StatelessWidget {
           'Timed activities and quick habits. Habits count for up to a quarter of a day.',
           style: TextStyle(color: RealityTheme.muted, fontSize: 13),
         ),
-        for (final a in timed) row(a),
+        for (final a in timed) _timedCard(context, a),
+        if (timed.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Text(
+              MinutesChooser.note,
+              key: ValueKey('minutesNote'),
+              style: TextStyle(color: RealityTheme.muted, fontSize: 13),
+            ),
+          ),
+        if (habits.isNotEmpty) const SizedBox(height: 8),
         for (final a in habits) row(a),
-        const SizedBox(height: 4),
+        if (plan.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 10),
+            child: Text('Add what you’ll work on.'),
+          ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 4,
@@ -256,9 +504,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
       ? null
       : widget.existing!.id;
   late final name = TextEditingController(text: widget.existing?.name ?? '');
-  late final minutes = TextEditingController(
-    text: '${widget.existing?.minutes ?? 30}',
-  );
+  late int minutes = widget.existing?.minutes ?? ActivityTemplates.startMinutes;
   late Set<int> days = widget.existing?.days ?? Activity.weekdays;
   late PropCategory category =
       widget.existing?.category ??
@@ -290,14 +536,12 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
   @override
   void dispose() {
     name.dispose();
-    minutes.dispose();
     super.dispose();
   }
 
   void _pick(ActivityTemplate t) => setState(() {
     templateId = t.id;
     name.text = t.name;
-    if (timed) minutes.text = '${t.minutes}';
     category = t.category;
     error = null;
     _guessPlace();
@@ -315,7 +559,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
 
   void _save() {
     final n = name.text.trim();
-    final m = int.tryParse(minutes.text.trim()) ?? 0;
+    final m = minutes;
     String? problem;
     if (n.isEmpty) problem = 'Give it a short name';
     if (timed && (m < 15 || m > 480)) problem = 'Choose 15–480 minutes';
@@ -383,6 +627,7 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
           key: const ValueKey('activityName'),
           controller: name,
           maxLength: 40,
+          buildCounter: nearLimitCounter,
           decoration: InputDecoration(
             labelText: timed ? 'Name' : 'Habit',
             hintText: timed ? 'e.g. Guitar practice' : 'e.g. Stretch',
@@ -399,18 +644,22 @@ class _ActivityEditDialogState extends State<ActivityEditDialog> {
             _guessPlace();
           }),
         ),
-        if (timed)
-          TextField(
+        if (timed) ...[
+          const SizedBox(height: 8),
+          MinutesChooser(
             key: const ValueKey('activityMinutes'),
-            controller: minutes,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: const InputDecoration(
-              labelText: 'Minutes per day',
-              helperText: '15–480',
-            ),
-            onChanged: (_) => setState(() => error = null),
+            minutes: minutes,
+            onChanged: (m) => setState(() {
+              minutes = m;
+              error = null;
+            }),
           ),
+          const SizedBox(height: 6),
+          const Text(
+            MinutesChooser.note,
+            style: TextStyle(color: RealityTheme.muted, fontSize: 12),
+          ),
+        ],
         const SizedBox(height: 12),
         const Text('Days'),
         const SizedBox(height: 4),
@@ -568,7 +817,7 @@ class _TodayDialogState extends State<TodayDialog> {
               maxLines: 3,
               decoration: const InputDecoration(labelText: 'Note (optional)'),
             ),
-            const Text('Pay capped at today’s plan.'),
+            const Text('Extra time is saved. Pay stops at your daily plan.'),
           ],
         ),
       ),
@@ -598,19 +847,14 @@ class _TodayDialogState extends State<TodayDialog> {
 }
 
 /// First run, on Home before any Story: three short screens, then the
-/// character and the Story. Skippable; respects reduced motion.
+/// character and the Story. Skip (page 1 only) jumps to the first choice;
+/// nothing is picked for the user. Respects reduced motion.
 class OnboardingView extends StatefulWidget {
-  const OnboardingView({
-    super.key,
-    required this.onFinish,
-    required this.onSkip,
-    this.busy = false,
-  });
+  const OnboardingView({super.key, required this.onFinish, this.busy = false});
 
   /// Called with the chosen start home and activity template id (or
   /// 'habits').
   final void Function(String startHome, String templateId) onFinish;
-  final VoidCallback onSkip;
   final bool busy;
 
   @override
@@ -620,11 +864,13 @@ class OnboardingView extends StatefulWidget {
 class _OnboardingViewState extends State<OnboardingView> {
   int page = 0;
   String startHome = Homes.momsPlace;
-  String templateId = 'gym';
+
+  /// Nothing until the user picks: no plan they didn't choose.
+  String? templateId;
 
   void _next() {
     if (page == 2) {
-      widget.onFinish(startHome, templateId);
+      if (templateId != null) widget.onFinish(startHome, templateId!);
       return;
     }
     setState(() => page++);
@@ -746,11 +992,17 @@ class _OnboardingViewState extends State<OnboardingView> {
                   label: 'Step ${page + 1} of 3',
                   child: const SizedBox.shrink(),
                 ),
-                TextButton(
-                  key: const ValueKey('introSkip'),
-                  onPressed: widget.busy ? null : widget.onSkip,
-                  child: const Text('Skip'),
-                ),
+                // Pages 2 and 3 are choices: no Skip there.
+                if (page == 0)
+                  TextButton(
+                    key: const ValueKey('introSkip'),
+                    onPressed: widget.busy
+                        ? null
+                        : () => setState(() => page = 1),
+                    child: const Text('Skip'),
+                  )
+                else
+                  const SizedBox(height: 48),
               ],
             ),
             const SizedBox(height: 8),
@@ -768,6 +1020,7 @@ class _OnboardingViewState extends State<OnboardingView> {
               children: [
                 if (page > 0)
                   TextButton(
+                    key: const ValueKey('introBack'),
                     onPressed: () => setState(() => page--),
                     child: const Text('Back'),
                   )
@@ -775,7 +1028,9 @@ class _OnboardingViewState extends State<OnboardingView> {
                   const SizedBox.shrink(),
                 FilledButton(
                   key: const ValueKey('introNext'),
-                  onPressed: widget.busy ? null : _next,
+                  onPressed: widget.busy || (page == 2 && templateId == null)
+                      ? null
+                      : _next,
                   child: Text(page == 2 ? 'Create my character' : 'Next'),
                 ),
               ],

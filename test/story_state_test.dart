@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projects/prototype/story_state.dart';
 
 StoryState story(DateTime start) => StoryState()
+  // No one-time moving-in money here: economy rules only (start_gift_test).
+  ..startGiftDone = true
   ..begin(
     start,
     name: 'Ship MyReality',

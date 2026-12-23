@@ -49,6 +49,8 @@ class ReminderSettingsPanel extends StatelessWidget {
               children: [
                 Expanded(child: Text(label)),
                 Flexible(
+                  // Tight: the value sits at the card edge, not mid-card.
+                  fit: FlexFit.tight,
                   child: Text(
                     value,
                     textAlign: TextAlign.right,

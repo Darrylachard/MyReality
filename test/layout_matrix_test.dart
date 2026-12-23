@@ -1,3 +1,4 @@
+import 'support/first_run.dart';
 // Narrow-screen and large-text regression matrix for the November 9 redesign.
 //
 // Renders every active screen (onboarding, active Home, ended Home, Shop,
@@ -238,23 +239,30 @@ void main() {
       matching: find.byType(Scrollable),
     );
     if (story == null) {
-      final create = find.byKey(const ValueKey('introSkip'));
+      final setupScroll = find.descendant(
+        of: find.byType(StorySetupFlow),
+        matching: find.byType(Scrollable),
+      );
       await tester.scrollUntilVisible(
-        create,
+        find.byKey(const ValueKey('introSkip')),
         -200,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      await tester.tap(create);
-      await tester.pumpAndSettle();
-      check('$label Story setup');
-      await scrollThrough(
+      await walkFirstRun(
         tester,
-        check,
-        '$label Story setup',
-        scrollable: dialogScroll.first,
+        start: false,
+        onStep: (step) async {
+          check('$label Story setup $step');
+          await scrollThrough(
+            tester,
+            check,
+            '$label Story setup $step',
+            scrollable: setupScroll.first,
+          );
+        },
       );
-      Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+      Navigator.of(tester.element(find.byType(StorySetupFlow))).pop();
       await tester.pumpAndSettle();
     }
     if (openWorkForm) {
@@ -756,13 +764,20 @@ void main() {
           await tester.tap(startNext);
           await tester.pumpAndSettle();
           check('$name next Story setup');
-          await scrollThrough(
+          await finishSetup(
             tester,
-            check,
-            '$name next Story setup',
-            scrollable: inside(AlertDialog).first,
+            start: false,
+            onStep: (step) async {
+              check('$name next Story setup $step');
+              await scrollThrough(
+                tester,
+                check,
+                '$name next Story setup $step',
+                scrollable: inside(StorySetupFlow).first,
+              );
+            },
           );
-          Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+          Navigator.of(tester.element(find.byType(StorySetupFlow))).pop();
           await tester.pumpAndSettle();
         }
 
@@ -974,16 +989,20 @@ void main() {
         check('Onboarding $step');
         await scrollThrough(tester, check, 'Onboarding $step');
       }
-      // Skip → Story setup with the plan editor, then the habit dialog.
-      final skip = find.byKey(const ValueKey('introSkip'));
-      await tester.scrollUntilVisible(
-        skip,
-        -200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(skip);
-      await tester.pumpAndSettle();
+      // Skip → start → activity → character → setup step 1 with the plan
+      // editor, then the habit dialog.
+      for (var i = 0; i < 2; i++) {
+        final back = find.byKey(const ValueKey('introBack'));
+        await tester.ensureVisible(back);
+        await tester.pumpAndSettle();
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+      }
+      await walkFirstRun(tester, start: false);
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byKey(const ValueKey('setupBack')));
+        await tester.pumpAndSettle();
+      }
       check('Story setup with plan');
       final addHabit = find.byKey(const ValueKey('addHabit'));
       await tester.scrollUntilVisible(
@@ -991,7 +1010,7 @@ void main() {
         200,
         scrollable: find
             .descendant(
-              of: find.byType(AlertDialog),
+              of: find.byType(StorySetupFlow),
               matching: find.byType(Scrollable),
             )
             .first,
@@ -1416,7 +1435,7 @@ void main() {
         ('Activity editor', const ActivityEditDialog(kind: ActivityKind.timed)),
         (
           'Setup with commute',
-          StorySetupDialog(
+          StorySetupFlow(
             goalMonths: 3,
             initial: {
               'title': 'Get stronger',

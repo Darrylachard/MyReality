@@ -1,8 +1,6 @@
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../Avatar/avatar_model.dart';
-import '../Avatar/avatar_widget.dart';
 import '../design/reality_theme.dart';
 import 'raises.dart';
 import 'story_state.dart';
@@ -45,9 +43,12 @@ class RaiseProgressLine extends StatelessWidget {
       final (units, _) = data.raiseProgress(dateOnly(now));
       final left = (Raises.units - units).ceil().clamp(1, Raises.units);
       line =
-          'Next raise: about $left full day${left == 1 ? '' : 's'} more at '
-          '90%+ · $thisGoal of ${Raises.perGoal} this goal';
+          'Next raise: about $left more full day${left == 1 ? '' : 's'} '
+          '(days you do 90% of your plan or more)';
     }
+    final goalLine = held >= Raises.lifetime || thisGoal >= Raises.perGoal
+        ? null
+        : 'Raises this goal: $thisGoal of ${Raises.perGoal}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -58,23 +59,23 @@ class RaiseProgressLine extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
         Text(line, style: const TextStyle(color: RealityTheme.muted)),
+        if (goalLine != null)
+          Text(goalLine, style: const TextStyle(color: RealityTheme.muted)),
       ],
     );
   }
 }
 
 /// The raise moment on Home: shown once per raise, after the payday that
-/// earned it. The character cheers.
+/// earned it. No flat cartoon next to the 3D character: an accent icon.
 class RaiseCard extends StatelessWidget {
   const RaiseCard({
     super.key,
     required this.data,
-    required this.avatar,
     required this.busy,
     required this.onDone,
   });
   final StoryState data;
-  final AvatarModel? avatar;
   final bool busy;
   final VoidCallback onDone;
 
@@ -99,15 +100,19 @@ class RaiseCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (avatar != null) ...[
-                AvatarWidget(
-                  avatar: avatar!,
-                  size: 76,
-                  reaction: AvatarReaction.payday,
-                  event: data.raises.length,
+              Container(
+                width: 48,
+                height: 48,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: RealityTheme.accentSoft,
                 ),
-                const SizedBox(width: 14),
-              ],
+                child: const Icon(
+                  Icons.trending_up,
+                  color: RealityTheme.accent,
+                ),
+              ),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

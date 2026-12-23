@@ -21,6 +21,8 @@ void main() {
       final start = DateTime(2026, 9, 28);
       final payday = addDays(start, 7);
       final fixture = StoryState()
+        // No moving-in money: nothing to spend before the first payday.
+        ..startGiftDone = true
         ..begin(
           start,
           name: 'Demo',
@@ -90,6 +92,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final start = DateTime(2026, 9, 28);
     final story = StoryState()
+      ..startGiftDone = true
       ..begin(
         start,
         name: 'Demo',

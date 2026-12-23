@@ -3,6 +3,8 @@ import 'package:projects/prototype/daily_progress.dart';
 import 'package:projects/prototype/story_state.dart';
 
 StoryState newStory() => StoryState()
+  // No one-time moving-in money here: economy rules only (start_gift_test).
+  ..startGiftDone = true
   ..begin(
     DateTime(2026, 9, 28),
     name: 'Build',

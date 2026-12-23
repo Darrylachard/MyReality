@@ -406,6 +406,34 @@ class StoryState {
   /// Story-only: the chapter's length in days (21; 28 for a 1-month goal).
   int storyDays = 21;
 
+  // Life state (Dec 22 2026, task 17); optional on load.
+  /// The one-time $30 "Moving-in money" was given (or can never be: set on
+  /// a restored backup). Once in a lifetime.
+  bool startGiftDone = false;
+
+  /// One-time Home notes the user has seen or dismissed (ids).
+  Set<String> tipsSeen = {};
+
+  static const startGiftCents = 3000;
+  static const startGiftId = 'gift:start';
+
+  /// Debug fixtures only: off while sample saves are built, so each keeps
+  /// the money it was written for.
+  static bool startGiftEnabled = true;
+
+  /// A brand-new user: no history, no ledger, no work, nothing migrated.
+  bool get startGiftEligible =>
+      startGiftEnabled &&
+      !startGiftDone &&
+      !started &&
+      home == null &&
+      history.isEmpty &&
+      ledger.isEmpty &&
+      work.isEmpty &&
+      stubs.isEmpty &&
+      legacyDays.isEmpty &&
+      legacyStatement == null;
+
   int get goal => goalMonths ?? Journey.defaultMonths;
 
   /// An existing user who hasn't been asked how long their goal is.
@@ -546,6 +574,26 @@ class StoryState {
   int get checking => balance('checking');
   int get savings => balance('savings');
   int get available => math.max(0, checking - arrears);
+
+  /// The part of the moving-in money not yet spent in the Shop.
+  int get giftUnspent {
+    if (!ledger.any((e) => e.id == startGiftId)) return 0;
+    final spent = ledger
+        .where(
+          (e) =>
+              e.cents < 0 &&
+              (e.category == 'food' ||
+                  e.category == 'subscription' ||
+                  e.id.startsWith('buy:')),
+        )
+        .fold(0, (n, e) => n - e.cents);
+    return math.max(0, startGiftCents - spent);
+  }
+
+  /// Savings as they count toward a deposit: the unspent moving-in money
+  /// never helps, so homes open no sooner than without it (task 17).
+  int get depositSavings =>
+      math.max(0, math.min(savings, savings + checking - giftUnspent));
   WorkEntry? entry(String day) {
     for (final e in work) {
       if (e.day == day) return e;
@@ -885,6 +933,7 @@ class StoryState {
     if (Homes.byId(chosen)?.starter != true && home == null) {
       throw ArgumentError('Choose where your story starts');
     }
+    final gift = startGiftEligible;
     if (name.trim().isEmpty || outcome.trim().isEmpty) {
       throw ArgumentError('Name your Story and say what you’ll finish');
     }
@@ -913,6 +962,21 @@ class StoryState {
       homesLived = [chosen];
     }
     rentApplies = true;
+    // A little money to start, so day one can include a treat. Not pay: no
+    // tax, no statement, not in earnings or raises.
+    if (gift) {
+      ledger.add(
+        MoneyEntry(
+          startGiftId,
+          dateKey(today),
+          'Moving-in money',
+          'checking',
+          'gift',
+          startGiftCents,
+        ),
+      );
+      startGiftDone = true;
+    }
     if (legacyDays.contains(dateKey(today)) &&
         scheduled(today) &&
         mainActivity != null) {
@@ -1461,9 +1525,9 @@ class StoryState {
       if (deposit > 0)
         MoveRequirement(
           'Deposit ${_money(deposit)} in Savings',
-          savings >= deposit,
+          depositSavings >= deposit,
           progress:
-              '${_money(math.min(savings, deposit))} of ${_money(deposit)}',
+              '${_money(math.min(depositSavings, deposit))} of ${_money(deposit)}',
         ),
       MoveRequirement('No rent on hold', rentOwed == 0),
     ];
@@ -1826,6 +1890,9 @@ class StoryState {
     // Added Dec 2026 (activities); optional on load.
     'activities': activities.map((a) => a.toMap()).toList(),
     'pauses': pauses,
+    // Added Dec 22 2026 (task 17); optional on load.
+    'startGift': startGiftDone,
+    'tipsSeen': (tipsSeen.toList()..sort()),
     // Added Dec 12 2026 (goal length, journey); all optional on load.
     'goalMonths': goalMonths,
     'journeyStart': journeyStartKey,
@@ -1913,6 +1980,12 @@ class StoryState {
               for (final a in m['activities'] as List)
                 Activity.fromMap(a as Map),
             ];
+    s.startGiftDone = m['startGift'] == true;
+    s.tipsSeen = {
+      // A cosmetic field: odd entries are skipped, never a failed load.
+      for (final id in (m['tipsSeen'] as List?) ?? const [])
+        if (id is String) id,
+    };
     s.commuteName = Commute.values.any((c) => c.name == m['commute'])
         ? m['commute'] as String
         : null;

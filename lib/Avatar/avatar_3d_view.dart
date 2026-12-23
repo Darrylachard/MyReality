@@ -684,9 +684,13 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   /// Approximate eye-line height of each generated character, in metres.
   double get _eyeY => _look.character == 'male' ? 1.66 : 1.53;
 
-  /// Feet (y = 0) to just above the hair, plus ~6% margin.
-  double get _fullBodyHeight => (_eyeY + 0.18) * 1.06;
-  double get _fullBodyCenterY => (_eyeY + 0.18) / 2 - 0.01;
+  /// The top of the tallest hairstyle (bun, afro): well above the eyes.
+  double get _hairTop => _eyeY + 0.30;
+
+  /// Feet (y = 0) to above the tallest hair, plus ~8% margin, so no
+  /// hairstyle touches the frame (task 17).
+  double get _fullBodyHeight => _hairTop * 1.08;
+  double get _fullBodyCenterY => _hairTop / 2;
 
   Camera get _camera =>
       widget.stage?.camera ??

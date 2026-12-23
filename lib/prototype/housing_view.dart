@@ -340,6 +340,8 @@ class _NextHomeCard extends StatelessWidget {
                     if (r.progress != null && !r.met) ...[
                       const SizedBox(width: 8),
                       Flexible(
+                        // Tight: the value sits at the card edge, not mid-card.
+                        fit: FlexFit.tight,
                         child: Text(
                           r.progress!,
                           textAlign: TextAlign.right,
@@ -472,6 +474,8 @@ Widget _row(String label, String value) => Padding(
       Expanded(child: Text(label)),
       const SizedBox(width: 12),
       Flexible(
+        // Tight: the value sits at the card edge, not mid-card.
+        fit: FlexFit.tight,
         child: Text(
           value,
           textAlign: TextAlign.right,

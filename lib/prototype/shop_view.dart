@@ -343,6 +343,8 @@ class _ShopViewState extends State<ShopView> {
                 ),
               ),
               Flexible(
+                // Tight: the value sits at the card edge, not mid-card.
+                fit: FlexFit.tight,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [

@@ -6,7 +6,20 @@ import 'package:projects/prototype/backup_restore.dart';
 import 'package:projects/prototype/daily_progress.dart';
 import 'package:projects/prototype/story_state.dart';
 
-Activity t(String id) => ActivityTemplates.byId(id)!.make();
+/// The old template targets (task 17 starts every new plan at 30 min): these
+/// tests are about weighting, so they keep the numbers they were written for.
+const _was = {
+  'gym': 60,
+  'study': 90,
+  'coding': 120,
+  'business': 90,
+  'creative': 45,
+  'reading': 30,
+};
+Activity t(String id) {
+  final a = ActivityTemplates.byId(id)!.make();
+  return a.timed ? a.copyWith(minutes: _was[id]) : a;
+}
 
 /// Monday Nov 2, 2026.
 final start = DateTime(2026, 11, 2);

@@ -14,7 +14,7 @@ class AvatarModel {
   AvatarModel({
     this.bodyType = "M",
     this.skinTone = "light",
-    this.hairStyle = "dreads",
+    this.hairStyle = defaultHair,
     this.hairColor = 'natural',
     this.outfit = 'sweater',
     this.outfitColor = 'sage',
@@ -23,10 +23,19 @@ class AvatarModel {
     this.faceShape = 'oval',
   });
 
+  /// A new user's hair (no saved avatar yet).
+  static const defaultHair = 'short';
+
+  /// What a *saved* avatar map without 'hair' always showed: kept, so
+  /// nobody's character changes.
+  static const savedHairFallback = 'dreads';
+
   factory AvatarModel.fromMap(Map<String, dynamic>? map) => AvatarModel(
     bodyType: map?['body'] ?? 'M',
     skinTone: map?['skin'] ?? 'light',
-    hairStyle: map?['hair'] ?? 'dreads',
+    hairStyle: map == null
+        ? defaultHair
+        : (map['hair'] ?? savedHairFallback),
     hairColor: map?['hairColor'] ?? 'natural',
     outfit: map?['outfit'] ?? 'sweater',
     outfitColor: map?['outfitColor'] ?? 'sage',

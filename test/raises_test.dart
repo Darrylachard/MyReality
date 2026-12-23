@@ -287,8 +287,11 @@ void main() {
         expect(s.rentOwed, 0);
         expect(s.arrears, 0);
         // A few dollars a week at most: short of even the motel deposit.
-        expect(s.savings, lessThan(Homes.byId('motel')!.depositFor(m)));
-        expect(s.savings, lessThan(Journey.weeksFor(m) * 300));
+        // The one-time \$30 moving-in money is in Savings here too, but it
+        // never counts toward a deposit (task 17), so it can't move them.
+        expect(s.depositSavings, lessThan(Homes.byId('motel')!.depositFor(m)));
+        expect(s.depositSavings, lessThan(Journey.weeksFor(m) * 300));
+        expect(s.savings - s.depositSavings, StoryState.startGiftCents);
         expect(s.raises, isEmpty);
       });
     }

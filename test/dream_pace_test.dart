@@ -1,3 +1,4 @@
+import 'support/first_run.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -288,20 +289,26 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create my Story'));
       await tester.pumpAndSettle();
+      // No plan is picked for the user: add one, then go to "Make it yours".
+      await tester.tap(find.byKey(const ValueKey('addActivity')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('template:gym')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('activitySave')));
+      await tester.pumpAndSettle();
+      while (find.text('Make it yours').evaluate().isEmpty) {
+        await tester.tap(find.byKey(const ValueKey('setupNext')));
+        await tester.pumpAndSettle();
+      }
       final field = find.byKey(const ValueKey('dreamField'));
-      await tester.scrollUntilVisible(
-        field,
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
+      await tester.ensureVisible(field);
       expect(find.text('Move out for real'), findsOneWidget);
       await tester.enterText(field, 'Launch my app');
       await tester.enterText(
         find.byKey(const ValueKey('dreamReward')),
         'A real monitor',
       );
-      await tester.tap(find.text('Start my Story'));
-      await tester.pumpAndSettle();
+      await finishSetup(tester);
       final saved = StoryState.fromMap(
         Hive.box<dynamic>('account').get(StoryRepository.key),
       );
