@@ -9,6 +9,7 @@ import 'package:projects/Avatar/avatar_3d_look.dart';
 import 'package:projects/Avatar/avatar_3d_view.dart';
 import 'package:projects/Avatar/avatar_creation_page.dart';
 import 'package:projects/Avatar/avatar_model.dart';
+import 'package:projects/Avatar/avatar_still.dart';
 import 'package:projects/Avatar/avatar_widget.dart';
 import 'package:projects/Avatar/portrait_painter.dart';
 import 'package:projects/prototype/life_scene.dart';
@@ -223,7 +224,7 @@ void main() {
   });
 
   group('fallback when 3D is unavailable', () {
-    testWidgets('shows the 2D avatar, never a blank box or a crash', (
+    testWidgets('shows the rendered still, never the cartoon or a blank box', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -239,7 +240,8 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
-      expect(find.byType(AvatarWidget), findsOneWidget);
+      expect(find.byType(AvatarStill), findsOneWidget);
+      expect(find.byType(AvatarWidget), findsNothing);
       expect(find.bySemanticsLabel('Your character'), findsOneWidget);
       expect(tester.getSize(find.byType(Avatar3dView)), const Size(200, 240));
     });
@@ -276,11 +278,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byType(Avatar3dView), findsOneWidget);
-      // The big preview falls back to the 2D portrait.
+      // The big preview falls back to the rendered still.
       expect(
         find.descendant(
           of: find.byType(Avatar3dView),
-          matching: find.byType(AvatarWidget),
+          matching: find.byType(AvatarStill),
         ),
         findsOneWidget,
       );
@@ -302,7 +304,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(Avatar3dView),
-          matching: find.byType(AvatarWidget),
+          matching: find.byType(AvatarStill),
         ),
         findsOneWidget,
       );
@@ -373,7 +375,8 @@ void main() {
       );
       await tester.pump(const Duration(seconds: 2));
       expect(tester.takeException(), isNull);
-      expect(find.byType(AvatarWidget), findsOneWidget);
+      expect(find.byType(AvatarStill), findsOneWidget);
+      expect(find.byType(AvatarWidget), findsNothing);
     });
   });
 }

@@ -8,7 +8,9 @@ import 'package:vector_math/vector_math.dart' as vm;
 
 import 'avatar_3d_look.dart';
 import 'avatar_model.dart';
-import 'avatar_widget.dart';
+import '../prototype/graphics_info.dart';
+import 'avatar_still.dart';
+import 'avatar_still_layers.dart';
 import 'motions.dart';
 
 export 'motions.dart' show CharacterMotion, Motions, RootPath;
@@ -54,7 +56,7 @@ abstract class Avatar3dStage extends ChangeNotifier {
 /// The user's character in 3D (flutter_scene), styled from [avatar].
 ///
 /// Any 3D failure (no Flutter GPU, a model that won't load, an engine error)
-/// shows the 2D [AvatarWidget] instead: never a blank box, never a crash.
+/// shows the rendered still ([AvatarStill]) instead: never a blank box, never a crash.
 /// With reduced motion (MediaQuery.disableAnimations) the character holds a
 /// still pose and never turns by itself.
 class Avatar3dView extends StatefulWidget {
@@ -70,6 +72,7 @@ class Avatar3dView extends StatefulWidget {
     this.fallback,
     this.stage,
     this.loading,
+    this.onFailed,
   });
 
   final AvatarModel avatar;
@@ -86,7 +89,8 @@ class Avatar3dView extends StatefulWidget {
   /// Frame cap; small views use 30 to save battery.
   final double? maxFrameRate;
 
-  /// Shown when 3D is unavailable. Defaults to a still 2D [AvatarWidget].
+  /// Shown when 3D is unavailable. Defaults to the rendered
+  /// still ([AvatarStill]).
   final Widget? fallback;
 
   /// Optional set (camera, light, placement); null is the plain studio.
@@ -94,6 +98,9 @@ class Avatar3dView extends StatefulWidget {
 
   /// Shown while the models load; defaults to a still render of the figure.
   final Widget? loading;
+
+  /// Told once, after the frame, when the 3D can't run or gives up.
+  final VoidCallback? onFailed;
 
   /// Whether the idle clip plays (breathing, weight shift). Off with reduced
   /// motion: the character then holds the first frame of the idle pose.
@@ -222,6 +229,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     super.initState();
     if (Avatar3dView.disabled) {
       _error = 'disabled';
+      GraphicsInfo.failed('3D switched off for a test');
       return;
     }
     try {
@@ -365,6 +373,10 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       'Avatar3dView: 3D unavailable, showing 2D. $e${st == null ? '' : '\n$st'}',
     );
     _error = e;
+    GraphicsInfo.failed(e);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onFailed?.call();
+    });
   }
 
   AnimationClip? _idleClip(Node part) {
@@ -566,6 +578,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
           'hair ${look.hair} in ${watch.elapsedMilliseconds} ms',
         );
       }
+      GraphicsInfo.ok();
       setState(() {});
     } catch (e, st) {
       _characters.remove(look.character);
@@ -718,9 +731,12 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   Widget _fallback2d() {
     final custom = widget.fallback;
     if (custom != null) return custom;
-    final size = math.min(widget.width, widget.height / 1.2);
-    return Center(
-      child: AvatarWidget(avatar: widget.avatar, size: size),
+    return AvatarStill(
+      avatar: widget.avatar,
+      framing: widget.framing == Avatar3dFraming.bust
+          ? StillFraming.bust
+          : StillFraming.full,
+      breathe: true,
     );
   }
 
@@ -729,22 +745,13 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   Widget _loadingImage() {
     final custom = widget.loading;
     if (custom != null) return custom;
-    Widget image = Image.asset(
-      _look.fallbackAsset,
-      fit: BoxFit.contain,
-      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    return AvatarStill(
+      avatar: widget.avatar,
+      framing: widget.framing == Avatar3dFraming.bust
+          ? StillFraming.bust
+          : StillFraming.full,
+      semantics: false,
     );
-    if (widget.framing == Avatar3dFraming.bust) {
-      // Zoom the full-body render to head and shoulders.
-      image = ClipRect(
-        child: Transform.scale(
-          scale: 3.2,
-          alignment: const Alignment(0, -0.93),
-          child: image,
-        ),
-      );
-    }
-    return Opacity(opacity: .7, child: image);
   }
 
   @override
@@ -752,7 +759,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     final Widget child;
     final scene = _scene;
     if (_error != null || scene == null) {
-      // AvatarWidget carries its own "Your character" semantics.
+      // The still carries its own "Your character" semantics.
       return SizedBox(
         width: widget.width,
         height: widget.height,

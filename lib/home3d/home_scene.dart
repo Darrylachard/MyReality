@@ -303,12 +303,18 @@ class HomeScene {
       HomeSlot(_v3(m['position']), (m['yaw'] as num).toDouble());
 
   static final _cache = <String, Future<HomeScene>>{};
+  static final _ready = <String, HomeScene>{};
+
+  /// The home if it has been loaded before, without waiting a frame.
+  static HomeScene? loaded(String id) => _ready[id];
 
   static Future<HomeScene> load(String id, {AssetBundle? bundle}) =>
       _cache[id] ??= (bundle ?? rootBundle)
           .loadString('assets/home3d/$id/home.json')
           .then(
-            (s) => HomeScene.fromJson(jsonDecode(s) as Map<String, dynamic>),
+            (s) => _ready[id] = HomeScene.fromJson(
+              jsonDecode(s) as Map<String, dynamic>,
+            ),
           )
           .catchError((Object e) {
             _cache.remove(id);

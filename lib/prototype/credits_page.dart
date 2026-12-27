@@ -67,6 +67,20 @@ const clothingCredits = [
     'CC BY',
     'static.makehumancommunity.org/assets/assetpacks/shirts02.html',
   ),
+  Credit(
+    'Tight jeans',
+    'punkduck',
+    'Slim jeans',
+    'CC BY',
+    'static.makehumancommunity.org/assets/assetpacks/pants02.html',
+  ),
+  Credit(
+    'Male classic jeans',
+    'punkduck',
+    'Straight jeans',
+    'CC BY',
+    'static.makehumancommunity.org/assets/assetpacks/pants02.html',
+  ),
 ];
 
 /// Who made the art and code behind the 3D character.

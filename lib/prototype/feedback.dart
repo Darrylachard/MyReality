@@ -5,6 +5,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../design/reality_theme.dart';
+import 'graphics_info.dart';
 
 /// The build friends test (session 14).
 class AppInfo {
@@ -49,9 +50,14 @@ class FeedbackSender {
     }
   }
 
-  static String note({required String device, String? error}) => [
+  static String note({
+    required String device,
+    String? error,
+    String? graphics,
+  }) => [
     'MyReality ${AppInfo.line}',
     'Phone: $device',
+    ?graphics,
     '',
     'What happened:',
     '',
@@ -62,7 +68,11 @@ class FeedbackSender {
 
   /// Opens the share sheet. Returns false when it can't (no share sheet).
   static Future<bool> send({String? error}) async {
-    final text = note(device: await device(), error: error ?? ErrorLog.last);
+    final text = note(
+      device: await device(),
+      error: error ?? ErrorLog.last,
+      graphics: GraphicsInfo.note,
+    );
     try {
       await _channel.invokeMethod<bool>('share', {
         'subject': 'MyReality feedback (${AppInfo.version})',

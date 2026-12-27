@@ -89,16 +89,14 @@ void main() {
     expect(Avatar3dLook.hairStyles.length, credited.length + 1);
   });
 
-  test(
-    'the CC BY hoodie is credited; the CC0 sweater and jacket need not be',
-    () {
-      expect(clothingCredits.map((c) => c.usedFor).toSet(), {'Hoodie'});
-      expect(
-        Avatar3dLook.outfits,
-        containsAll(['sweater', 'hoodie', 'jacket']),
-      );
-    },
-  );
+  test('the CC BY hoodie and jeans are credited; the CC0 sweater and jacket need not be', () {
+    expect(clothingCredits.map((c) => c.usedFor).toSet(), {
+      'Hoodie',
+      'Slim jeans',
+      'Straight jeans',
+    });
+    expect(Avatar3dLook.outfits, containsAll(['sweater', 'hoodie', 'jacket']));
+  });
 
   testWidgets('Credits lays out at 320x640 with 2x text', (tester) async {
     tester.view.physicalSize = const Size(320, 640);

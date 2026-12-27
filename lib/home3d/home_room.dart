@@ -7,15 +7,18 @@ import '../Avatar/avatar_3d_look.dart';
 import '../Avatar/avatar_3d_view.dart';
 import '../Avatar/avatar_model.dart';
 import '../Avatar/avatar_widget.dart';
-import '../prototype/life_scene.dart';
+import '../prototype/graphics_info.dart';
 import '../prototype/places.dart';
 import 'commute.dart';
 import 'home_scene.dart';
 import 'home_stage.dart';
+import 'home_still.dart';
+import 'place_scene.dart';
 
 /// Home's "Your space" card: the character in a 3D room that shows what
-/// the Story has earned and bought. Falls back to the 2D room and 2D
-/// character on any 3D failure (and in tests).
+/// the Story has earned and bought. On a phone that can't run the 3D (and in
+/// tests) it is a calmer version of the same room: the rendered pictures with
+/// the still character, and trips that fade from place to place.
 class HomeRoom extends StatefulWidget {
   const HomeRoom({
     super.key,
@@ -107,8 +110,7 @@ class HomeRoom extends StatefulWidget {
   State<HomeRoom> createState() => _HomeRoomState();
 }
 
-class _HomeRoomState extends State<HomeRoom>
-    with SingleTickerProviderStateMixin {
+class _HomeRoomState extends State<HomeRoom> with TickerProviderStateMixin {
   HomeScene? _home;
   HomeStage? _stage;
   bool _failed = false;
@@ -122,6 +124,15 @@ class _HomeRoomState extends State<HomeRoom>
     vsync: this,
     duration: Duration(milliseconds: (MoveInTimeline.total * 1000).round()),
   );
+
+  /// Without 3D: the trip or delivery playing as pictures, and its clock.
+  CalmTrip? _calm;
+  VoidCallback? _calmDone;
+  bool _homeMissing = false;
+  late final AnimationController _calmClock = AnimationController(vsync: this)
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed) _finishCalm();
+    });
 
   HomeDressing get _dressing => HomeDressing.of(
     owned: widget.owned,
@@ -142,21 +153,120 @@ class _HomeRoomState extends State<HomeRoom>
         Scene().dispose();
       } catch (e) {
         _failed = true;
+        GraphicsInfo.failed(e);
       }
     }
-    if (!_use3d) {
-      // 2D has no moving-in moment: the new home is simply there.
-      if (widget.playMoveIn) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _moveInShown());
-      }
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _maybeHeadOut();
-        _maybeComeHome();
-      });
-      return;
+    unawaited(_use3d ? _loadHome() : _loadStillHome());
+  }
+
+  /// Without 3D: the same room data, for the pictures.
+  Future<void> _loadStillHome() async {
+    final id = HomeScene.resolve(widget.homeId);
+    var home = HomeScene.loaded(id);
+    try {
+      home ??= await HomeScene.load(id);
+    } catch (e) {
+      debugPrint('HomeRoom: no room data, plain picture only. $e');
     }
-    unawaited(_loadHome());
+    if (!mounted || id != HomeScene.resolve(widget.homeId)) return;
+    setState(() {
+      _home = home;
+      _homeMissing = home == null;
+    });
+    // After the frame: these can call back into Home.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _playWaiting();
+    });
+  }
+
+  /// Whatever Home asked for before the room was ready.
+  void _playWaiting() {
+    _maybeDeliver();
+    _maybeMoveIn();
+    _maybeHeadOut();
+    _maybeComeHome();
+  }
+
+  /// The room data is still on its way; moments start once it is here.
+  bool get _notReady =>
+      _use3d ? _stage == null : _home == null && !_homeMissing;
+
+  /// The 3D gave up after the room was set up: carry on with the pictures,
+  /// starting any moment that was waiting for (or stuck in) the 3D.
+  void _stageFailed() {
+    if (!mounted || _failed) return;
+    _stage?.removeListener(_stageChanged);
+    _stage?.dispose();
+    _moveIn.stop();
+    setState(() {
+      _failed = true;
+      _stage = null;
+      _moment = null;
+      _arriving = _delivering = _street = _movingIn = false;
+    });
+    unawaited(_loadStillHome());
+  }
+
+  void _playCalm(CalmTrip trip, VoidCallback done) {
+    _finishCalm(); // one at a time; the earlier one still counts as shown
+    setState(() => _calm = trip);
+    _calmDone = done;
+    _calmClock
+      ..duration = Duration(milliseconds: (trip.seconds * 1000).round())
+      ..forward(from: 0);
+  }
+
+  void _finishCalm() {
+    if (_calm == null) return;
+    final done = _calmDone;
+    _calmDone = null;
+    _calmClock.stop();
+    if (mounted) setState(() => _calm = null);
+    done?.call();
+  }
+
+  /// The place's own arrival picture; null when it can't be read.
+  Future<PlaceScene?> _placeScene() async {
+    try {
+      return PlaceScene.loaded(widget.place) ??
+          await PlaceScene.load(widget.place);
+    } catch (e) {
+      debugPrint('HomeRoom: no arrival picture. $e');
+      return null;
+    }
+  }
+
+  /// Out: the room, the street, the place. Home: the same, backwards.
+  Future<void> _playCalmTrip({required bool out}) async {
+    final home = _home!;
+    final place = await _placeScene();
+    if (!mounted || _moment == null) return;
+    final way = home.route?.walkway;
+    final street = CalmShot(
+      home.street.backdrop,
+      1.9,
+      camera: home.street.camera,
+      at: way == null || way.isEmpty ? null : way.first,
+    );
+    final there = place == null
+        ? null
+        : CalmShot(
+            place.set.backdrop,
+            2.1,
+            camera: place.set.camera,
+            // The path starts out of the picture; its next point is in front
+            // of the door.
+            at: place.path[place.path.length > 1 ? 1 : 0],
+          );
+    _playCalm(
+      CalmTrip(
+        out
+            ? [const CalmShot.room(.9), street, ?there]
+            : [?there, street, const CalmShot.room(1.2)],
+        arrival: out && there != null,
+      ),
+      _momentShown,
+    );
   }
 
   Future<void> _loadHome() async {
@@ -170,8 +280,7 @@ class _HomeRoomState extends State<HomeRoom>
           _dressing,
           initialDream: widget.dream,
           momSkin: Avatar3dLook.of(widget.avatar).skin,
-        )
-          ..addListener(_stageChanged);
+        )..addListener(_stageChanged);
       });
       _stage!
         ..away =
@@ -199,10 +308,10 @@ class _HomeRoomState extends State<HomeRoom>
       _maybeComeHome();
     } catch (e) {
       debugPrint('HomeRoom: no 3D home, showing 2D. $e');
-      if (mounted) setState(() => _failed = true);
-      if (widget.playMoveIn) _moveInShown();
-      if (widget.headingOut != null) widget.onHeadingOutShown?.call();
-      if (widget.comingHome != null) widget.onComingHomeShown?.call();
+      GraphicsInfo.failed(e);
+      if (!mounted) return;
+      setState(() => _failed = true);
+      unawaited(_loadStillHome());
     }
   }
 
@@ -229,6 +338,11 @@ class _HomeRoomState extends State<HomeRoom>
     super.didUpdateWidget(old);
     _stage?.dressing = _dressing;
     _stage?.dream = widget.dream;
+    if (widget.homeId != old.homeId && !_use3d) {
+      _home = null;
+      _homeMissing = false;
+      unawaited(_loadStillHome());
+    }
     if (widget.homeId != old.homeId && _use3d) {
       _stage?.removeListener(_stageChanged);
       _stage?.dispose();
@@ -248,14 +362,14 @@ class _HomeRoomState extends State<HomeRoom>
 
   bool get _reduced => MediaQuery.disableAnimationsOf(context);
 
-  /// Heading out (clock in). Reduced motion, 2D or no room: straight to
-  /// the room showing the character away.
+  /// Heading out (clock in). Reduced motion or no room: straight to the
+  /// character being away. Without 3D the trip plays as pictures.
   void _maybeHeadOut() {
     final caption = widget.headingOut;
     if (caption == null || _moment != null) return;
     final stage = _stage;
-    if (stage == null && _use3d) return; // starts once the room is ready
-    if (stage == null || _reduced) {
+    if (_notReady) return; // starts once the room is ready
+    if (_home == null || _reduced) {
       stage?.away = true;
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => widget.onHeadingOutShown?.call(),
@@ -266,6 +380,10 @@ class _HomeRoomState extends State<HomeRoom>
       _moment = caption;
       _momentOut = true;
     });
+    if (stage == null) {
+      unawaited(_playCalmTrip(out: true));
+      return;
+    }
     unawaited(
       stage.playHeadingOut(
         clip: widget.commute,
@@ -276,14 +394,14 @@ class _HomeRoomState extends State<HomeRoom>
     );
   }
 
-  /// Coming home (clock out). Reduced motion, 2D or no room: the character
-  /// is simply back.
+  /// Coming home (clock out). Reduced motion or no room: the character is
+  /// simply back. Without 3D the trip plays as pictures.
   void _maybeComeHome() {
     final caption = widget.comingHome;
     if (caption == null || _moment != null) return;
     final stage = _stage;
-    if (stage == null && _use3d) return;
-    if (stage == null || _reduced) {
+    if (_notReady) return;
+    if (_home == null || _reduced) {
       stage?.away = false;
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => widget.onComingHomeShown?.call(),
@@ -294,6 +412,10 @@ class _HomeRoomState extends State<HomeRoom>
       _moment = caption;
       _momentOut = false;
     });
+    if (stage == null) {
+      unawaited(_playCalmTrip(out: false));
+      return;
+    }
     unawaited(
       stage.playComingHome(
         clip: widget.commute,
@@ -305,7 +427,11 @@ class _HomeRoomState extends State<HomeRoom>
 
   void _skipMoment() {
     final stage = _stage;
-    if (stage == null) return;
+    if (stage == null) {
+      // Skipped before the pictures were ready: still counts as shown.
+      _calm == null ? _momentShown() : _finishCalm();
+      return;
+    }
     _momentOut ? stage.skipHeadingOut() : stage.skipComingHome();
   }
 
@@ -313,18 +439,30 @@ class _HomeRoomState extends State<HomeRoom>
     final out = _momentOut;
     if (mounted) setState(() => _moment = null);
     out ? widget.onHeadingOutShown?.call() : widget.onComingHomeShown?.call();
+    // Clocked out while still on the way there (or back in while on the way
+    // home): that trip was waiting for this one.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) out ? _maybeComeHome() : _maybeHeadOut();
+    });
   }
 
   void _maybeDeliver() {
     if (!widget.playDelivery) return;
     final stage = _stage;
-    if (stage == null) {
-      // 2D: the bag is simply there; nothing to play.
-      if (!_use3d) _deliveryShown();
+    if (_notReady || _delivering) return;
+    if (_home == null || _reduced) {
+      _deliveryShown();
       return;
     }
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _deliveryShown();
+    if (stage == null) {
+      setState(() => _delivering = _street = true);
+      _playCalm(
+        CalmTrip([
+          CalmShot(_home!.street.backdrop, 2.6),
+          const CalmShot.room(1.2),
+        ]),
+        _deliveryShown,
+      );
       return;
     }
     // Wait one frame so the room is on screen before the street cut.
@@ -338,26 +476,30 @@ class _HomeRoomState extends State<HomeRoom>
   void _maybeMoveIn() {
     if (!widget.playMoveIn || _movingIn) return;
     final stage = _stage;
-    if (stage == null) {
-      // Still loading (it starts once the room is ready) or 2D.
-      if (!_use3d) _moveInShown();
-      return;
-    }
+    if (_notReady) return; // starts once the room is ready
     // Reduced motion: straight to the new room.
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (_home == null || _reduced) {
       _moveInShown();
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(stage.playMoveIn(onDone: _moveInShown));
-      _moveIn.forward(from: 0);
+      if (!mounted || _movingIn) return;
       setState(() => _movingIn = true);
+      if (stage != null) {
+        unawaited(stage.playMoveIn(onDone: _moveInShown));
+        _moveIn.forward(from: 0);
+      } else {
+        // The new room fades in with its name.
+        _moveIn.forward(from: 0).whenComplete(() {
+          if (mounted && _movingIn) _moveInShown();
+        });
+      }
     });
   }
 
   void _skipMoveIn() {
-    _moveIn.value = 1;
+    _moveIn.value = 1; // without 3D this also ends the moment
+    if (!_movingIn) return;
     final stage = _stage;
     if (stage != null && stage.movingIn) {
       stage.skipMoveIn(); // calls _moveInShown when done
@@ -372,7 +514,9 @@ class _HomeRoomState extends State<HomeRoom>
   }
 
   void _deliveryShown() {
-    if (mounted && _delivering) setState(() => _delivering = false);
+    if (mounted && _delivering) {
+      setState(() => _delivering = _street = false);
+    }
     widget.onDeliveryShown?.call();
   }
 
@@ -387,6 +531,7 @@ class _HomeRoomState extends State<HomeRoom>
       WidgetsBinding.instance.addPostFrameCallback((_) => done?.call());
     }
     _moveIn.dispose();
+    _calmClock.dispose();
     _stage?.removeListener(_stageChanged);
     _stage?.dispose();
     super.dispose();
@@ -400,17 +545,28 @@ class _HomeRoomState extends State<HomeRoom>
     errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xff172840)),
   );
 
-  Widget _room2d() => LifeRoom2d(
-    avatar: widget.avatar,
-    owned: widget.owned,
-    reaction: widget.reaction,
-    event: widget.event,
-  );
+  /// The room as pictures (no 3D).
+  Widget _calmRoom() {
+    final home = _home;
+    if (home == null) return _still(HomeScene.resolve(widget.homeId));
+    return HomeStill(
+      home: home,
+      dressing: _dressing,
+      avatar: widget.avatar,
+      dream: widget.dream,
+      momSkin: Avatar3dLook.of(widget.avatar).skin,
+      away:
+          widget.awayLabel != null &&
+          !widget.workingAtHome &&
+          widget.headingOut == null &&
+          _moment == null,
+    );
+  }
 
   /// A delivery is about to play or is on the street shot: the line under
   /// the room must not say the food is here yet (task 17).
   bool get _waitingForFood =>
-      _delivering ? _street : widget.playDelivery && _use3d && !_reduced;
+      _delivering ? _street : widget.playDelivery && !_reduced;
 
   String get _label {
     final d = _dressing;
@@ -437,12 +593,18 @@ class _HomeRoomState extends State<HomeRoom>
     final stage = _stage;
     final Widget room;
     if (!_use3d) {
-      room = _room2d();
+      room = Semantics(
+        container: true,
+        label: _label,
+        image: true,
+        child: ExcludeSemantics(child: _calmRoom()),
+      );
     } else if (home == null || stage == null) {
       // A still of the room straight away, while the scene loads.
       room = _still(HomeScene.resolve(widget.homeId));
     } else {
       room = Semantics(
+        container: true,
         label: _label,
         image: true,
         child: ExcludeSemantics(
@@ -455,13 +617,15 @@ class _HomeRoomState extends State<HomeRoom>
               maxFrameRate: 30,
               stage: stage,
               loading: _still(home.id),
-              fallback: _room2d(),
+              fallback: _calmRoom(),
+              onFailed: _stageFailed,
             ),
           ),
         ),
       );
     }
     final away = _dressing.awayNote;
+    final calm = _calm;
     final moment = _arriving && _moment != null
         ? (widget.arrival ?? _moment)
         : _moment;
@@ -481,7 +645,7 @@ class _HomeRoomState extends State<HomeRoom>
         children: [
           AspectRatio(
             // The renders are square; keep the view square so they line up.
-            aspectRatio: _use3d ? 1.0 : 1.4,
+            aspectRatio: 1,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -494,6 +658,17 @@ class _HomeRoomState extends State<HomeRoom>
                       fit: BoxFit.cover,
                       semanticLabel: 'At ${widget.place.the}',
                       errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                if (calm != null)
+                  Positioned.fill(
+                    child: ExcludeSemantics(
+                      child: CalmTripView(
+                        key: const ValueKey('calmTrip'),
+                        trip: calm,
+                        animation: _calmClock,
+                        avatar: widget.avatar,
+                      ),
                     ),
                   ),
                 if (stage != null)
@@ -520,7 +695,8 @@ class _HomeRoomState extends State<HomeRoom>
                     right: 8,
                     child: FilledButton.tonal(
                       key: const ValueKey('skipDelivery'),
-                      onPressed: () => stage?.skipDelivery(),
+                      onPressed: () =>
+                          stage == null ? _finishCalm() : stage.skipDelivery(),
                       child: const Text('Skip'),
                     ),
                   ),
@@ -531,10 +707,22 @@ class _HomeRoomState extends State<HomeRoom>
                     bottom: 12,
                     child: IgnorePointer(
                       child: Center(
-                        child: _Bubble(
-                          moment,
-                          key: const ValueKey('clockMoment'),
-                        ),
+                        child: calm == null
+                            ? _Bubble(
+                                moment,
+                                key: const ValueKey('clockMoment'),
+                              )
+                            : AnimatedBuilder(
+                                animation: _calmClock,
+                                builder: (_, _) => _Bubble(
+                                  calm.arrivedAt(
+                                        _calmClock.value * calm.seconds,
+                                      )
+                                      ? widget.arrival ?? moment
+                                      : moment,
+                                  key: const ValueKey('clockMoment'),
+                                ),
+                              ),
                       ),
                     ),
                   ),

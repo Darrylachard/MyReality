@@ -1,7 +1,11 @@
 import '../design/reality_theme.dart';
+
 import 'package:material_ui/material_ui.dart';
+
 import 'avatar_3d_view.dart';
 import 'avatar_model.dart';
+import 'avatar_still.dart';
+import 'avatar_still_layers.dart';
 import 'avatar_widget.dart';
 import 'portrait_painter.dart';
 
@@ -54,9 +58,8 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
   /// the current text size, so labels only ever wrap between words. Capped
   /// at the available width.
   double _hairTileWidth(BuildContext context, double maxWidth) {
-    final style = Theme.of(
-      context,
-    ).textTheme.bodyMedium!.merge(_hairLabelStyle);
+    final style = Theme.of(context).textTheme.bodyMedium!
+        .merge(_hairLabelStyle);
     final scaler = MediaQuery.textScalerOf(context);
     var widest = 0.0;
     for (final word in hairStyles.values.expand((l) => l.split(' '))) {
@@ -148,9 +151,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
         child: FilledButton.icon(
           // Teal like every other main button.
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
-          ),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           onPressed: () => Navigator.pop(context, avatar),
           icon: const Icon(Icons.check),
           label: const Text('Save appearance'),
@@ -180,26 +181,13 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
               width: box.maxWidth,
               height: box.maxHeight,
               draggable: true,
-              // The 2D portrait, exactly as before 3D, with its floor shadow.
-              fallback: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Positioned(
-                    bottom: 30,
-                    child: Container(
-                      width: 100,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: ink.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(100),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 20, bottom: 24),
-                    child: AvatarWidget(avatar: avatar, size: height / 1.35),
-                  ),
-                ],
+              fallback: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: AvatarStill(
+                  avatar: avatar,
+                  crop: StillFraming.person(avatar),
+                  breathe: true,
+                ),
               ),
             ),
           ),
@@ -224,11 +212,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
         minimumSize: const Size(0, 46),
       ),
       segments: const [
-        ButtonSegment(
-          value: 'M',
-          icon: Icon(Icons.male),
-          label: Text('Male'),
-        ),
+        ButtonSegment(value: 'M', icon: Icon(Icons.male), label: Text('Male')),
         ButtonSegment(
           value: 'F',
           icon: Icon(Icons.female),
@@ -502,14 +486,11 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
               children: [
                 SizedBox(
                   height: 94,
-                  child: ClipRect(
-                    child: OverflowBox(
-                      alignment: Alignment.topCenter,
-                      maxHeight: 260,
-                      minWidth: 200,
-                      maxWidth: 200,
-                      child: AvatarWidget(avatar: preview, size: 200),
-                    ),
+                  child: AvatarStill(
+                    avatar: preview,
+                    framing: StillFraming.bust,
+                    crop: StillFraming.face,
+                    semantics: false,
                   ),
                 ),
                 Padding(

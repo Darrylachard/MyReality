@@ -117,11 +117,17 @@ flutter:
     # Item, car and Mom .glb files (assets/home3d/items, assets/home3d/people)
     # are converted by the build hook like the avatar models (not listed here).
     - assets/home3d/first_apartment/
+    - assets/home3d/first_apartment/things/
     - assets/home3d/moms_place/
+    - assets/home3d/moms_place/things/
     - assets/home3d/motel/
+    - assets/home3d/motel/things/
     - assets/home3d/studio/
+    - assets/home3d/studio/things/
     - assets/home3d/one_bedroom/
+    - assets/home3d/one_bedroom/things/
     - assets/home3d/house/
+    - assets/home3d/house/things/
     - assets/home3d/tv/
     # Session 13: arrival shots outside each place (backdrop, light, place.json).
     - assets/home3d/places/gym/
@@ -139,6 +145,8 @@ flutter:
     # converted by hook/build.dart into flutter_scene_generated/ and must
     # not be listed here (that would ship every model twice).
     - assets/avatar3d/shadow_blob.png
+    - assets/avatar3d/stills/male/
+    - assets/avatar3d/stills/female/
     - assets/avatar3d/studio_env.png
     - assets/avatar3d/motions.json
     - assets/avatar3d/male/fallback.jpg

@@ -40,6 +40,7 @@ import 'raise_views.dart';
 import 'place_views.dart';
 import 'home_details.dart';
 import 'feedback.dart';
+import 'graphics_info.dart';
 import 'story_setup.dart';
 export 'story_setup.dart' show StorySetupFlow, setupRulesLine;
 import '../home3d/home_scene.dart' show HomeScene, HomeDressing, PropRequest;
@@ -1502,6 +1503,12 @@ class _PrototypePageState extends State<PrototypePage>
         },
         icon: const Icon(Icons.chat_bubble_outline),
         label: const Text('Send feedback'),
+      ),
+      const SizedBox(height: 10),
+      Text(
+        GraphicsInfo.line,
+        key: const ValueKey('graphicsLine'),
+        style: const TextStyle(color: RealityTheme.muted, fontSize: 12),
       ),
     ]),
   ]);

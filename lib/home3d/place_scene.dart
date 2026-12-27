@@ -39,6 +39,10 @@ class PlaceScene {
       'assets/home3d/places/${p.name}/place.json';
 
   static final _cache = <Place, Future<PlaceScene>>{};
+  static final _ready = <Place, PlaceScene>{};
+
+  /// The place if it has been loaded before, without waiting a frame.
+  static PlaceScene? loaded(Place place) => _ready[place];
 
   /// Null for at-home activities (no trip).
   static Future<PlaceScene>? load(Place place, {AssetBundle? bundle}) {
@@ -46,8 +50,10 @@ class PlaceScene {
     return _cache[place] ??= (bundle ?? rootBundle)
         .loadString(assetFor(place))
         .then(
-          (s) =>
-              PlaceScene.fromJson(place, jsonDecode(s) as Map<String, dynamic>),
+          (s) => _ready[place] = PlaceScene.fromJson(
+            place,
+            jsonDecode(s) as Map<String, dynamic>,
+          ),
         )
         .catchError((Object e) {
           _cache.remove(place);

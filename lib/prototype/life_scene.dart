@@ -43,13 +43,6 @@ class LifeScene extends StatelessWidget {
                     framing: Avatar3dFraming.bust,
                     idleTurn: true,
                     maxFrameRate: 30,
-                    fallback: AvatarWidget(
-                      avatar: avatar,
-                      size: 64,
-                      animate: true,
-                      reaction: reaction,
-                      event: event,
-                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
