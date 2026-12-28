@@ -24,7 +24,7 @@ enum StillFraming {
 
   /// In [full]: the picture without the empty space above this body.
   static Rect person(AvatarModel a) =>
-      Rect.fromLTRB(0, a.bodyType == 'F' ? 215 : 55, 580, 1300);
+      Rect.fromLTRB(0, a.bodyType == 'F' ? 185 : 55, 580, 1300);
 
   /// In [bust]: hair and face only (the hairstyle tiles).
   static const face = Rect.fromLTWH(170, 95, 420, 420);
