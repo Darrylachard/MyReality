@@ -18,6 +18,13 @@ class AvatarCreatorPage extends StatefulWidget {
 
 class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
   int category = 0;
+
+  /// Head and shoulders, or head to feet. Clothing opens on the full body,
+  /// every other tab on the face; the switch in the preview overrides it.
+  bool face = true;
+
+  /// A hairstyle picked here is a choice; the starting one is only a default.
+  bool pickedHair = false;
   late final AvatarModel avatar = AvatarModel.fromMap(widget.initial?.toMap());
   static const ink = RealityTheme.text;
   static const skins = <String, (String, Color)>{
@@ -181,23 +188,61 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
               width: box.maxWidth,
               height: box.maxHeight,
               draggable: true,
+              framing: face ? Avatar3dFraming.bust : Avatar3dFraming.fullBody,
               fallback: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: AvatarStill(
                   avatar: avatar,
-                  crop: StillFraming.person(avatar),
+                  framing: face ? StillFraming.bust : StillFraming.full,
+                  crop: face ? null : StillFraming.person(avatar),
                   breathe: true,
                 ),
               ),
             ),
           ),
         ),
+        Positioned(right: 12, bottom: 12, child: _viewSwitch()),
+      ],
+    ),
+  );
+
+  /// Face or full body, in the corner of the preview.
+  Widget _viewSwitch() => DecoratedBox(
+    decoration: BoxDecoration(
+      color: RealityTheme.background.withValues(alpha: .72),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (toFace, icon, label) in const [
+          (true, Icons.face, 'Face'),
+          (false, Icons.accessibility_new, 'Full body'),
+        ])
+          IconButton(
+            tooltip: label,
+            isSelected: face == toFace,
+            color: RealityTheme.muted,
+            selectedIcon: Icon(icon, color: RealityTheme.accent),
+            icon: Icon(icon),
+            onPressed: () => setState(() => face = toFace),
+          ),
       ],
     ),
   );
 
   /// Male / female, always visible under the preview. The only body control:
   /// switching keeps every other choice (hair, colours, skin, outfit).
+  /// Changes the body and nothing else, except hair still on the old body's
+  /// default, which becomes the new body's.
+  void _setBody(String body) => setState(() {
+    if (!pickedHair &&
+        avatar.hairStyle == AvatarModel.startHairFor(avatar.bodyType)) {
+      avatar.hairStyle = AvatarModel.startHairFor(body);
+    }
+    avatar.bodyType = body;
+  });
+
   Widget _bodySwitch() => SizedBox(
     width: double.infinity,
     child: SegmentedButton<String>(
@@ -220,7 +265,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
         ),
       ],
       selected: {avatar.bodyType == 'F' ? 'F' : 'M'},
-      onSelectionChanged: (v) => setState(() => avatar.bodyType = v.first),
+      onSelectionChanged: (v) => _setBody(v.first),
     ),
   );
 
@@ -242,7 +287,10 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
                 child: ChoiceChip(
                   label: Text(entry.value),
                   selected: category == entry.key,
-                  onSelected: (_) => setState(() => category = entry.key),
+                  onSelected: (_) => setState(() {
+                    category = entry.key;
+                    face = entry.key != 2;
+                  }),
                 ),
               ),
           ],
@@ -481,7 +529,10 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () => setState(() => avatar.hairStyle = style),
+            onTap: () => setState(() {
+              avatar.hairStyle = style;
+              pickedHair = true;
+            }),
             child: Column(
               children: [
                 SizedBox(

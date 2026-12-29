@@ -19,46 +19,8 @@ class Credit {
   final String source;
 }
 
-/// CC BY hairstyles: attribution required (approved by Darryl, Nov 30 2026).
-const hairCredits = [
-  Credit(
-    'Grump hair',
-    'Elvaerwyn',
-    'Side swept',
-    'CC BY',
-    'static.makehumancommunity.org/assets/assetpacks/hair02.html',
-  ),
-  Credit(
-    'Hazel hair',
-    'Elvaerwyn',
-    'Long',
-    'CC BY',
-    'static.makehumancommunity.org/assets/assetpacks/hair02.html',
-  ),
-  Credit(
-    'Braided rows',
-    'Elvaerwyn',
-    'Locs',
-    'CC BY',
-    'static.makehumancommunity.org/assets/assetpacks/hair02.html',
-  ),
-  Credit(
-    'Lara hair',
-    'Elvaerwyn',
-    'Ponytail',
-    'CC BY',
-    'static.makehumancommunity.org/assets/assetpacks/hair02.html',
-  ),
-  Credit(
-    'Alpha 7 curly',
-    'punkduck',
-    'Curls',
-    'CC BY',
-    'static.makehumancommunity.org/assets/assetpacks/hair03.html',
-  ),
-];
-
-/// CC BY clothing (same rule as the hair).
+/// CC BY clothing: attribution required (approved by Darryl, Nov 30 2026).
+/// The hairstyles are our own work.
 const clothingCredits = [
   Credit(
     'Hooded sweat jacket',
@@ -123,25 +85,18 @@ class CreditsPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
-          section('Hairstyles', [
-            for (final c in hairCredits) credit(c),
+          section('Clothing', [
+            for (final c in clothingCredits) credit(c),
             Text(
               'Recoloured, fitted to our characters and resized. '
               'CC BY: Creative Commons Attribution, creativecommons.org/licenses/by',
               style: muted,
             ),
           ]),
-          section('Clothing', [
-            for (final c in clothingCredits) credit(c),
-            Text(
-              'Recoloured, fitted to our characters and resized. CC BY.',
-              style: muted,
-            ),
-          ]),
           section('Characters', [
             const Text(
-              'Bodies, skins, eyes, the sweater, jacket, glasses, '
-              'other clothes and the buzz cut: MakeHuman Community, CC0.',
+              'Bodies, skins, eyes, the sweater, jacket, glasses and '
+              'other clothes: MakeHuman Community, CC0. The hairstyles are ours.',
             ),
             const SizedBox(height: 4),
             SelectableText('static.makehumancommunity.org', style: muted),

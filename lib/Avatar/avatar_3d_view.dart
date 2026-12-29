@@ -80,7 +80,7 @@ class Avatar3dView extends StatefulWidget {
   final double height;
   final Avatar3dFraming framing;
 
-  /// Horizontal drag turns the character (the editor).
+  /// Drag turns the character, a pinch zooms in (the editor).
   final bool draggable;
 
   /// Slow left-right turn while idle (Home). Off with reduced motion.
@@ -171,6 +171,9 @@ const _baseParts = ['body', 'pants', 'shoes'];
 /// Skin textures are shared by every view; loaded once per path.
 final _skinTextures = <String, Future<Texture2D>>{};
 
+/// Hair strands, shared by every hairstyle of every character.
+Future<Texture2D>? _hairTexture;
+
 /// The ground-shadow texture, shared by every view.
 Future<Texture2D>? _groundShadow;
 
@@ -184,15 +187,15 @@ abstract final class _Lighting {
   static double _level(String define, double normal) =>
       kReleaseMode ? normal : double.tryParse(define) ?? normal;
 
-  static final key = _level(const String.fromEnvironment('MR_LIGHT_KEY'), 2.6);
+  static final key = _level(const String.fromEnvironment('MR_LIGHT_KEY'), 3.4);
   static final fill = _level(
     const String.fromEnvironment('MR_LIGHT_FILL'),
-    0.9,
+    0.35,
   );
-  static final rim = _level(const String.fromEnvironment('MR_LIGHT_RIM'), 1.8);
+  static final rim = _level(const String.fromEnvironment('MR_LIGHT_RIM'), 2.0);
   static final ambient = _level(
     const String.fromEnvironment('MR_LIGHT_AMBIENT'),
-    1.0,
+    0.5,
   );
 
   /// Light channels: the rim light uses its own, which the hair leaves out.
@@ -219,6 +222,10 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   Texture2D? _skin;
   String? _skinPath;
   double _dragYaw = 0;
+
+  /// Pinch zoom, 1 (the framing as it is) to [_maxZoom].
+  double _zoom = 1, _zoomFrom = 1;
+  static const _maxZoom = 2.5;
   double _time = 0;
   late Avatar3dLook _look = Avatar3dLook.of(widget.avatar);
 
@@ -251,6 +258,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   @override
   void didUpdateWidget(Avatar3dView old) {
     super.didUpdateWidget(old);
+    if (old.framing != widget.framing) _zoom = 1;
     final look = Avatar3dLook.of(widget.avatar);
     if (look != _look) {
       _look = look;
@@ -281,7 +289,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   /// up the inside of the mouth.
   void _light(Scene scene) {
     scene.directionalLight = DirectionalLight(
-      direction: vm.Vector3(0.4, -0.7, 0.6),
+      direction: vm.Vector3(0.75, -0.65, 0.6),
       color: vm.Vector3(1.0, 0.95, 0.9),
       intensity: _Lighting.key,
     );
@@ -509,12 +517,20 @@ class _Avatar3dViewState extends State<Avatar3dView> {
         'assets/avatar3d/${c.key}/${c.key}_$part.glb',
       );
       if (part.startsWith('hair_')) {
+        final strands = Avatar3dLook.sharesHairTexture(part)
+            ? await (_hairTexture ??= Texture2D.fromAsset(
+                Avatar3dLook.hairTexture,
+              ))
+            : null;
         for (final n in node.meshNodes) {
           for (final p in n.mesh!.primitives) {
             // Hair sits a few millimetres off the scalp; on phones the depth
             // buffer can let the scalp win and show bald patches. Two depth
             // layers toward the camera settle the tie in the hair's favour.
-            p.material.depthLayer = 2;
+            final m = p.material..depthLayer = 2;
+            if (strands != null && m is PhysicallyBasedMaterial) {
+              m.baseColorTexture = strands;
+            }
           }
           // Keep the rim light off the hair: it only made it look shinier.
           n.lightChannelMask = _Lighting.hairChannels;
@@ -561,6 +577,8 @@ class _Avatar3dViewState extends State<Avatar3dView> {
         if (old != null && scene.root.children.contains(old.root)) {
           scene.remove(old.root);
         }
+        await _warmUp(character);
+        if (!mounted || look != _look) return;
         scene.add(character.root);
         for (final clip in character.clips) {
           clip.seek(0);
@@ -583,8 +601,24 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     } catch (e, st) {
       _characters.remove(look.character);
       _skinTextures.remove(look.skinAsset);
+      _hairTexture = null;
       if (!mounted) return;
       setState(() => _fail(e, st));
+    }
+  }
+
+  /// Lets the GPU prepare [c] in small steps while the room is already on
+  /// screen. Added cold, the first frame with a person froze Home for seconds.
+  Future<void> _warmUp(_Character c) async {
+    if (c.root.parent != null) return;
+    try {
+      await _scene!.warmUp(
+        [RenderView(camera: _camera)],
+        sliceBudget: const Duration(milliseconds: 8),
+        extraNodes: [c.root],
+      );
+    } catch (e) {
+      debugPrint('Avatar3dView: shown without warming up. $e');
     }
   }
 
@@ -695,7 +729,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   }
 
   /// Approximate eye-line height of each generated character, in metres.
-  double get _eyeY => _look.character == 'male' ? 1.66 : 1.53;
+  double get _eyeY => _look.character == 'male' ? 1.71 : 1.54;
 
   /// The top of the tallest hairstyle (bun, afro): well above the eyes.
   double get _hairTop => _eyeY + 0.30;
@@ -719,12 +753,12 @@ class _Avatar3dViewState extends State<Avatar3dView> {
               Avatar3dFraming.fullBody => PerspectiveCamera(
                 position: vm.Vector3(0, _fullBodyCenterY, -4.6),
                 target: vm.Vector3(0, _fullBodyCenterY, 0),
-                fovRadiansY: 2 * math.atan(_fullBodyHeight / 2 / 4.6),
+                fovRadiansY: 2 * math.atan(_fullBodyHeight / 2 / 4.6 / _zoom),
               ),
               Avatar3dFraming.bust => PerspectiveCamera(
                 position: vm.Vector3(0, _eyeY + 0.02, -1.55),
-                target: vm.Vector3(0, _eyeY - 0.07, 0),
-                fovRadiansY: 24 * math.pi / 180,
+                target: vm.Vector3(0, _eyeY - 0.07 + 0.07 * (1 - 1 / _zoom), 0),
+                fovRadiansY: 2 * math.atan(math.tan(math.pi / 15) / _zoom),
               ),
             });
 
@@ -770,6 +804,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     } else {
       Widget view = SceneView(
         scene,
+        warmUp: true,
         camera: _camera,
         maxFrameRate: widget.maxFrameRate,
         onTick: _tick,
@@ -785,7 +820,13 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       if (widget.draggable) {
         view = GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragUpdate: (d) => _dragYaw += d.delta.dx * 0.012,
+          onScaleStart: (_) => _zoomFrom = _zoom,
+          onScaleUpdate: (d) {
+            _dragYaw += d.focalPointDelta.dx * 0.012;
+            if (d.pointerCount < 2) return;
+            final zoom = (_zoomFrom * d.scale).clamp(1.0, _maxZoom);
+            if (zoom != _zoom) setState(() => _zoom = zoom);
+          },
           child: view,
         );
       }

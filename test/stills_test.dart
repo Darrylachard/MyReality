@@ -84,6 +84,8 @@ void main() {
                       skinTone: skin,
                       hairStyle: hair,
                       outfit: outfit,
+                      glasses: 'round',
+                      facialHair: 'stubble',
                     ),
                     framing,
                   ))
@@ -97,7 +99,24 @@ void main() {
                   reason: why,
                 );
                 expect(has('top_'), isTrue, reason: why);
+                // The real thing, not the nearest look. (The old tee has
+                // always shown the sweater.)
+                expect(
+                  has('top_${outfit == 'tee' ? 'sweater' : outfit}'),
+                  isTrue,
+                  reason: why,
+                );
+                expect(
+                  has('under_'),
+                  outfit == 'hoodie' || outfit == 'jacket',
+                  reason: why,
+                );
                 expect(has('hair_'), hair != 'no_hair', reason: why);
+                if (hair != 'no_hair') {
+                  final own = hair == 'dreads' ? 'locs' : hair;
+                  expect(has('hair_$own'), isTrue, reason: why);
+                }
+                expect(has('glasses') && has('stubble'), isTrue, reason: why);
                 if (framing == StillFraming.full) {
                   expect(has('pants') && has('shoes'), isTrue, reason: why);
                 }

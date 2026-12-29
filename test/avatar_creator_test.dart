@@ -149,6 +149,33 @@ void main() {
     expect(AvatarModel.fromMap(saved.toMap()).bodyType, 'F');
   });
 
+  testWidgets('each body starts with its own hair; a picked style stays', (
+    tester,
+  ) async {
+    Future<void> tap(String label) async {
+      final f = find.text(label);
+      await tester.ensureVisible(f.first);
+      await tester.pumpAndSettle();
+      await tester.tap(f.first);
+      await tester.pumpAndSettle();
+    }
+
+    final swapped = await openAndSave(tester, AvatarModel(), () async {
+      await tap('Female');
+    });
+    expect(swapped!.hairStyle, 'long');
+    final back = await openAndSave(tester, AvatarModel(), () async {
+      await tap('Female');
+      await tap('Male');
+    });
+    expect(back!.toMap(), AvatarModel().toMap());
+    final picked = await openAndSave(tester, AvatarModel(), () async {
+      await tap('Side swept');
+      await tap('Female');
+    });
+    expect(picked!.hairStyle, 'short');
+  });
+
   testWidgets('an old female save opens as Female and stays Female', (
     tester,
   ) async {

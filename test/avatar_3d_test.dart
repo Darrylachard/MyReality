@@ -62,9 +62,7 @@ void main() {
       expect(look.glasses, isTrue);
       expect(look.jaw, 1);
       expect(look.stubble, isFalse);
-      expect(Avatar3dLook.missingIn3d(model), [
-        'Ponytail (shows a long braid)',
-      ]);
+      expect(Avatar3dLook.missingIn3d(model), isEmpty);
     });
 
     test('outfits, glasses, stubble and face shape map to 3D', () {
@@ -141,6 +139,11 @@ void main() {
         }
       }
       final pubspec = File('pubspec.yaml').readAsStringSync();
+      expect(File(Avatar3dLook.hairTexture).existsSync(), isTrue);
+      expect(pubspec, contains(Avatar3dLook.hairTexture));
+      expect(Avatar3dLook.sharesHairTexture('hair_long'), isTrue);
+      expect(Avatar3dLook.sharesHairTexture('hair_buzz'), isFalse);
+      expect(Avatar3dLook.sharesHairTexture('top_hoodie'), isFalse);
       for (final c in ['male', 'female']) {
         for (final t in ['light', 'tan', 'brown', 'deep']) {
           expect(pubspec, contains('assets/avatar3d/$c/skin_${t}_stubble.jpg'));
@@ -278,6 +281,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byType(Avatar3dView), findsOneWidget);
+      // Opens on the face; Clothing shows the whole person; the switch
+      // goes back.
+      Avatar3dFraming framing() =>
+          tester.widget<Avatar3dView>(find.byType(Avatar3dView)).framing;
+      expect(framing(), Avatar3dFraming.bust);
+      await tester.ensureVisible(find.text('Clothing'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clothing'));
+      await tester.pumpAndSettle();
+      expect(framing(), Avatar3dFraming.fullBody);
+      await tester.tap(find.byTooltip('Face'));
+      await tester.pumpAndSettle();
+      expect(framing(), Avatar3dFraming.bust);
+      await tester.tap(find.byTooltip('Full body'));
+      await tester.pumpAndSettle();
+      expect(framing(), Avatar3dFraming.fullBody);
       // The big preview falls back to the rendered still.
       expect(
         find.descendant(

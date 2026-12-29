@@ -79,7 +79,7 @@ abstract final class StillLayers {
   static const hairFor = <String, List<String>>{
     'buzz': ['buzz', 'fade', 'short'],
     'short': ['short', 'fade'],
-    'curly': ['curly', 'short', 'long'],
+    'curly': ['curly', 'short'],
     'dreads': ['locs', 'curly', 'long', 'short'],
     'long': ['long', 'shoulder', 'short'],
     'ponytail': ['ponytail', 'long', 'short'],
@@ -124,11 +124,7 @@ abstract final class StillLayers {
         PortraitPainter.clothes[a.outfitColor] ??
         PortraitPainter.clothes['sage']!;
     final hair = hairShades[a.hairColor] ?? hairShades['natural']!;
-    // Curls are long on her and short on him until they have their own picture.
-    final styles = [
-      if (a.hairStyle == 'curly' && person == 'female') ...['curly', 'long'],
-      ...hairFor[a.hairStyle] ?? hairFor['short']!,
-    ];
+    final styles = hairFor[a.hairStyle] ?? hairFor['short']!;
     StillLayer? anyHair(String part) =>
         first([for (final h in styles) '${part}_$h'], hair);
     return [
@@ -140,6 +136,8 @@ abstract final class StillLayers {
       ?find('shoes'),
       ?find('pants'),
       ?first(['top_${a.outfit}', 'top_sweater'], clothShade(cloth)),
+      // The shirt in the opening of a hoodie or jacket, cut to fit it.
+      ?find('under_${a.outfit}'),
       ?anyHair('hair'),
       if (a.glasses != 'none') ?find('glasses'),
     ];

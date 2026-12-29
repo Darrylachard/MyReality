@@ -50,10 +50,6 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(find.byType(CreditsPage), findsOneWidget);
-    for (final c in hairCredits) {
-      expect(find.text('${c.title} by ${c.author}'), findsOneWidget);
-      expect(find.text('${c.usedFor} · CC BY'), findsOneWidget);
-    }
     final creditsList = find
         .descendant(
           of: find.byType(CreditsPage),
@@ -80,13 +76,6 @@ void main() {
     expect(find.textContaining('MakeHuman Community, CC0'), findsOneWidget);
     expect(engine, findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
-
-  test('every 3D hairstyle except the CC0 buzz cut is credited', () {
-    final credited = hairCredits.map((c) => c.usedFor).toSet();
-    // Editor labels for the CC BY styles.
-    expect(credited, {'Side swept', 'Long', 'Locs', 'Ponytail', 'Curls'});
-    expect(Avatar3dLook.hairStyles.length, credited.length + 1);
   });
 
   test('the CC BY hoodie and jeans are credited; the CC0 sweater and jacket need not be', () {

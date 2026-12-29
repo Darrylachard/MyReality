@@ -26,6 +26,9 @@ class AvatarModel {
   /// A new user's hair (no saved avatar yet).
   static const defaultHair = 'short';
 
+  /// The hair each body starts with when it is first picked.
+  static String startHairFor(String body) => body == 'F' ? 'long' : defaultHair;
+
   /// What a *saved* avatar map without 'hair' always showed: kept, so
   /// nobody's character changes.
   static const savedHairFallback = 'dreads';

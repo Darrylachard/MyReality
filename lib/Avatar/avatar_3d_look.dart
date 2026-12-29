@@ -51,6 +51,12 @@ class Avatar3dLook {
   /// 3D outfits; the ids match the editor's saved outfit ids.
   static const outfits = ['sweater', 'hoodie', 'jacket'];
 
+  /// The strands every ribbon hairstyle shares, so each model doesn't carry
+  /// its own copy. The buzz cut has its own texture inside the model.
+  static const hairTexture = 'assets/avatar3d/hair_strands.png';
+  static bool sharesHairTexture(String part) =>
+      part.startsWith('hair_') && part != 'hair_buzz';
+
   /// Name of the face-shape morph target on the body, brows and lashes.
   static const jawMorph = 'jaw_defined';
 
@@ -106,8 +112,6 @@ class Avatar3dLook {
 
   /// Saved options that have no 3D version yet (shown as the nearest look).
   static List<String> missingIn3d(AvatarModel a) => [
-    if (a.hairStyle == 'dreads') 'Locs (shows braided rows)',
-    if (a.hairStyle == 'ponytail') 'Ponytail (shows a long braid)',
     if (!outfits.contains(a.outfit)) 'Outfit "${a.outfit}" (shows the sweater)',
   ];
 
@@ -115,7 +119,6 @@ class Avatar3dLook {
       'assets/avatar3d/$character/${character}_$part.glb';
   String get skinAsset =>
       'assets/avatar3d/$character/skin_$skin${stubble ? '_stubble' : ''}.jpg';
-  String get fallbackAsset => 'assets/avatar3d/$character/fallback.jpg';
 
   /// sRGB colour -> linear multipliers, brightened by up to [gain] but never
   /// past 1 on any channel (scaling all channels together keeps the hue).

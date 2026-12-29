@@ -145,11 +145,11 @@ flutter:
     # converted by hook/build.dart into flutter_scene_generated/ and must
     # not be listed here (that would ship every model twice).
     - assets/avatar3d/shadow_blob.png
+    - assets/avatar3d/hair_strands.png
     - assets/avatar3d/stills/male/
     - assets/avatar3d/stills/female/
     - assets/avatar3d/studio_env.png
     - assets/avatar3d/motions.json
-    - assets/avatar3d/male/fallback.jpg
     - assets/avatar3d/male/skin_light.jpg
     - assets/avatar3d/male/skin_tan.jpg
     - assets/avatar3d/male/skin_brown.jpg
@@ -158,7 +158,6 @@ flutter:
     - assets/avatar3d/male/skin_tan_stubble.jpg
     - assets/avatar3d/male/skin_brown_stubble.jpg
     - assets/avatar3d/male/skin_deep_stubble.jpg
-    - assets/avatar3d/female/fallback.jpg
     - assets/avatar3d/female/skin_light.jpg
     - assets/avatar3d/female/skin_tan.jpg
     - assets/avatar3d/female/skin_brown.jpg
