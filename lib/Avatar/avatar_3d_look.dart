@@ -21,6 +21,10 @@ class Avatar3dLook {
     this.glasses = false,
     this.stubble = false,
     this.jaw = 0,
+    this.face = 1,
+    this.brows = 0,
+    this.earrings,
+    this.makeup,
   });
 
   /// 'male' or 'female': the folder under assets/avatar3d/.
@@ -29,7 +33,7 @@ class Avatar3dLook {
   /// One of [hairStyles], or null for no hair.
   final String? hair;
 
-  /// 'light', 'tan', 'brown' or 'deep': `assets/avatar3d/<character>/skin_<skin>.jpg`.
+  /// 'light', 'tan', 'brown' or 'deep': [skinAsset].
   final String skin;
 
   /// Linear RGBA multipliers for the hair and top colour textures.
@@ -42,30 +46,54 @@ class Avatar3dLook {
   /// Round glasses (`<character>_glasses.glb`).
   final bool glasses;
 
-  /// Short beard shadow, painted into the skin texture.
+  /// Short beard shadow, painted onto the skin ([skinOverlays]).
   final bool stubble;
 
   /// Weight of the body's `jaw_defined` shape key: 0 soft oval, 1 defined jaw.
   final double jaw;
 
+  /// Ready-made face: 1 is the body as modelled, others a [faceMorph].
+  final int face;
+
+  /// Weight of the brows' [browMorph]: -1 thin, 0 natural, 1 thick.
+  final double brows;
+
+  /// One of [earringStyles], or null.
+  final String? earrings;
+
+  /// 'natural' or 'evening', painted onto the skin, or null.
+  final String? makeup;
+
   /// 3D outfits; the ids match the editor's saved outfit ids.
   static const outfits = ['sweater', 'hoodie', 'jacket'];
 
-  /// The strands every ribbon hairstyle shares, so each model doesn't carry
-  /// its own copy. The buzz cut has its own texture inside the model.
-  static const hairTexture = 'assets/avatar3d/hair_strands.png';
-  static bool sharesHairTexture(String part) =>
-      part.startsWith('hair_') && part != 'hair_buzz';
+  /// The two hair pictures every model shares, so none carries its own copy:
+  /// strands for the ribbon styles, stubs for the clipped ones.
+  static const hairStrands = 'assets/avatar3d/hair_strands.webp';
+  static const hairClipped = 'assets/avatar3d/hair_clipped.webp';
+  static String hairTextureFor(String part) =>
+      part == 'hair_buzz' || part == 'hair_fade' ? hairClipped : hairStrands;
 
   /// Name of the face-shape morph target on the body, brows and lashes.
   static const jawMorph = 'jaw_defined';
+  static const browMorph = 'brow_thick';
+  static String faceMorph(int face) => 'face_$face';
+
+  /// How strongly the beard shadow shows on each skin.
+  static const _stubble = {'light': .42, 'tan': .44, 'brown': .48, 'deep': .55};
+
+  static const earringStyles = ['studs', 'hoops'];
+  static const makeups = ['natural', 'evening'];
 
   /// 3D hairstyles; the ids match the editor's saved hairstyle ids.
   static const hairStyles = [
     'buzz',
+    'fade',
     'short',
     'curly',
     'locs',
+    'bob',
+    'shoulder',
     'long',
     'ponytail',
   ];
@@ -73,9 +101,12 @@ class Avatar3dLook {
   /// Saved hairstyle id -> 3D hair. Unknown ids fall back to short.
   static const hairFor = <String, String?>{
     'buzz': 'buzz',
+    'fade': 'fade',
     'short': 'short',
     'curly': 'curly',
     'dreads': 'locs',
+    'bob': 'bob',
+    'shoulder': 'shoulder',
     'long': 'long',
     'ponytail': 'ponytail',
     'no_hair': null,
@@ -108,6 +139,14 @@ class Avatar3dLook {
     glasses: a.glasses != 'none',
     stubble: a.facialHair != 'none',
     jaw: a.faceShape == 'defined' ? 1 : 0,
+    face: a.face,
+    brows: switch (a.brows) {
+      'thin' => -1,
+      'thick' => 1,
+      _ => 0,
+    },
+    earrings: earringStyles.contains(a.earrings) ? a.earrings : null,
+    makeup: makeups.contains(a.makeup) ? a.makeup : null,
   );
 
   /// Saved options that have no 3D version yet (shown as the nearest look).
@@ -117,8 +156,18 @@ class Avatar3dLook {
 
   String asset(String part) =>
       'assets/avatar3d/$character/${character}_$part.glb';
-  String get skinAsset =>
-      'assets/avatar3d/$character/skin_$skin${stubble ? '_stubble' : ''}.jpg';
+  String get skinAsset => 'assets/avatar3d/$character/skin_$skin.jpg';
+
+  /// See-through pictures laid over [skinAsset], and how strongly.
+  List<(String, double)> get skinOverlays => [
+    if (stubble)
+      ('assets/avatar3d/$character/skin_over_stubble.webp', _stubble[skin]!),
+    if (makeup case final m?)
+      ('assets/avatar3d/$character/skin_over_$m.webp', 1),
+  ];
+
+  /// Names the finished skin, for caching.
+  String get skinKey => '$skinAsset|$stubble|$makeup';
 
   /// sRGB colour -> linear multipliers, brightened by up to [gain] but never
   /// past 1 on any channel (scaling all channels together keeps the hue).
@@ -142,6 +191,10 @@ class Avatar3dLook {
       other.glasses == glasses &&
       other.stubble == stubble &&
       other.jaw == jaw &&
+      other.face == face &&
+      other.brows == brows &&
+      other.earrings == earrings &&
+      other.makeup == makeup &&
       _same(other.hairColor, hairColor) &&
       _same(other.topColor, topColor);
 
@@ -161,6 +214,10 @@ class Avatar3dLook {
     glasses,
     stubble,
     jaw,
+    face,
+    brows,
+    earrings,
+    makeup,
     Object.hashAll(hairColor),
     Object.hashAll(topColor),
   );

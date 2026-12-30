@@ -96,7 +96,8 @@ class CreditsPage extends StatelessWidget {
           section('Characters', [
             const Text(
               'Bodies, skins, eyes, the sweater, jacket, glasses and '
-              'other clothes: MakeHuman Community, CC0. The hairstyles are ours.',
+              'other clothes: MakeHuman Community, CC0. The hairstyles, '
+              'earrings and makeup are ours.',
             ),
             const SizedBox(height: 4),
             SelectableText('static.makehumancommunity.org', style: muted),

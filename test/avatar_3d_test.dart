@@ -1,7 +1,9 @@
 // 3D avatar: old-save mapping, the 2D fallback when 3D is unavailable, and
 // reduced motion. The test environment has no Flutter GPU, so Scene() throws
 // here exactly as it would on a phone without it.
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +15,7 @@ import 'package:projects/Avatar/avatar_still.dart';
 import 'package:projects/Avatar/avatar_widget.dart';
 import 'package:projects/Avatar/portrait_painter.dart';
 import 'package:projects/prototype/life_scene.dart';
+import 'package:vector_math/vector_math.dart' show Vector3;
 
 void main() {
   group('old saves map to sensible 3D looks', () {
@@ -94,7 +97,10 @@ void main() {
       );
       expect(detailed.glasses, isTrue);
       expect(detailed.jaw, 1);
-      expect(detailed.skinAsset, 'assets/avatar3d/male/skin_deep_stubble.jpg');
+      // Stubble is painted over the same skin, not a second skin.
+      expect(detailed.skinAsset, 'assets/avatar3d/male/skin_deep.jpg');
+      expect(detailed.skinOverlays.single.$1, contains('stubble'));
+      expect(plain.skinOverlays, isEmpty);
       // Each detail changes the look, so the 3D view updates live.
       expect(detailed, isNot(plain));
       for (final change in <AvatarModel>[
@@ -102,6 +108,10 @@ void main() {
         AvatarModel(hairStyle: 'short', glasses: 'round'),
         AvatarModel(hairStyle: 'short', facialHair: 'stubble'),
         AvatarModel(hairStyle: 'short', faceShape: 'defined'),
+        AvatarModel(hairStyle: 'short', face: 4),
+        AvatarModel(hairStyle: 'short', brows: 'thick'),
+        AvatarModel(hairStyle: 'short', earrings: 'hoops'),
+        AvatarModel(hairStyle: 'short', makeup: 'evening'),
       ]) {
         expect(Avatar3dLook.of(change), isNot(plain));
       }
@@ -130,6 +140,7 @@ void main() {
           'glasses',
           for (final o in Avatar3dLook.outfits) 'top_$o',
           for (final h in Avatar3dLook.hairStyles) 'hair_$h',
+          for (final e in Avatar3dLook.earringStyles) 'earrings_$e',
         ]) {
           expect(
             File(look.asset(part)).existsSync(),
@@ -139,16 +150,92 @@ void main() {
         }
       }
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(File(Avatar3dLook.hairTexture).existsSync(), isTrue);
-      expect(pubspec, contains(Avatar3dLook.hairTexture));
-      expect(Avatar3dLook.sharesHairTexture('hair_long'), isTrue);
-      expect(Avatar3dLook.sharesHairTexture('hair_buzz'), isFalse);
-      expect(Avatar3dLook.sharesHairTexture('top_hoodie'), isFalse);
-      for (final c in ['male', 'female']) {
-        for (final t in ['light', 'tan', 'brown', 'deep']) {
-          expect(pubspec, contains('assets/avatar3d/$c/skin_${t}_stubble.jpg'));
+      for (final h in Avatar3dLook.hairStyles) {
+        final picture = Avatar3dLook.hairTextureFor('hair_$h');
+        expect(File(picture).existsSync(), isTrue, reason: picture);
+        expect(pubspec, contains(picture));
+      }
+      for (final body in ['M', 'F']) {
+        for (final makeup in Avatar3dLook.makeups) {
+          for (final skin in ['light', 'tan', 'brown', 'dark']) {
+            final look = Avatar3dLook.of(
+              AvatarModel(
+                bodyType: body,
+                skinTone: skin,
+                makeup: makeup,
+                facialHair: 'stubble',
+              ),
+            );
+            expect(look.skinOverlays, hasLength(2));
+            for (final a in [
+              look.skinAsset,
+              for (final (asset, _) in look.skinOverlays) asset,
+            ]) {
+              expect(File(a).existsSync(), isTrue, reason: a);
+              expect(pubspec, contains(a));
+            }
+          }
         }
       }
+    });
+
+    test('every ready-made face and the brows are in both body models', () {
+      for (final c in ['male', 'female']) {
+        // The model's own list of shapes, in its readable header.
+        final glb = File('assets/avatar3d/$c/${c}_body.glb').readAsBytesSync();
+        final size = glb.buffer.asByteData().getUint32(12, Endian.little);
+        final doc = utf8.decode(glb.sublist(20, 20 + size));
+        for (final shape in [
+          Avatar3dLook.jawMorph,
+          Avatar3dLook.browMorph,
+          for (var f = 2; f <= AvatarModel.faceCount; f++)
+            Avatar3dLook.faceMorph(f),
+        ]) {
+          expect(doc, contains('"$shape"'), reason: '$c $shape');
+        }
+      }
+    });
+
+    test('newer choices are optional, checked and only saved once made', () {
+      final old = {
+        'body': 'F',
+        'skin': 'tan',
+        'hair': 'long',
+        'hairColor': 'black',
+        'outfit': 'jacket',
+        'outfitColor': 'clay',
+        'glasses': 'none',
+        'facialHair': 'none',
+        'faceShape': 'oval',
+      };
+      expect(AvatarModel.fromMap(old).toMap(), old);
+      final look = Avatar3dLook.of(AvatarModel.fromMap(old));
+      expect(look.face, 1);
+      expect(look.brows, 0);
+      expect(look.earrings, isNull);
+      expect(look.makeup, isNull);
+      final made = {
+        ...old,
+        'face': 5,
+        'earrings': 'hoops',
+        'makeup': 'natural',
+        'brows': 'thin',
+      };
+      expect(AvatarModel.fromMap(made).toMap(), made);
+      for (final odd in [0, 7, -1, '3', 2.5, null]) {
+        expect(AvatarModel.fromMap({...old, 'face': odd}).face, 1);
+      }
+      final strange = Avatar3dLook.of(
+        AvatarModel.fromMap({
+          ...old,
+          'earrings': 'chandelier',
+          'makeup': 'clown',
+          'brows': 'none',
+        }),
+      );
+      expect(strange.earrings, isNull);
+      expect(strange.makeup, isNull);
+      expect(strange.brows, 0);
     });
 
     test('the studio light and ground shadow assets ship', () {
@@ -174,9 +261,12 @@ void main() {
     test('every editor hairstyle has a 3D look, clean shave has no hair', () {
       for (final style in [
         'buzz',
+        'fade',
         'short',
         'curly',
         'dreads',
+        'bob',
+        'shoulder',
         'long',
         'ponytail',
       ]) {
@@ -397,5 +487,16 @@ void main() {
       expect(find.byType(AvatarStill), findsOneWidget);
       expect(find.byType(AvatarWidget), findsNothing);
     });
+  });
+
+  test('the lights turn with the camera, and up stays up', () {
+    final v = Vector3(.75, -.65, .6);
+    void near(Vector3 a, Vector3 b) =>
+        expect((a - b).length, lessThan(1e-6), reason: '$a is not $b');
+    // The studio's own camera changes nothing, even when it looks down.
+    near(turnToCamera(v, Vector3(0, -.4, 2)), v);
+    near(turnToCamera(v, Vector3(0, 0, -1)), Vector3(-.75, -.65, -.6));
+    // Forward goes where the camera looks.
+    near(turnToCamera(Vector3(0, 0, 1), Vector3(5, 0, 0)), Vector3(1, 0, 0));
   });
 }

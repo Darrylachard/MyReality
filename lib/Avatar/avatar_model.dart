@@ -11,6 +11,13 @@ class AvatarModel {
   String facialHair;
   String faceShape;
 
+  /// One of the ready-made faces, 1 to [faceCount]. The same number is the
+  /// same background on both bodies.
+  int face;
+  String earrings; // 'none' 'studs' 'hoops'
+  String makeup; // 'none' 'natural' 'evening'
+  String brows; // 'thin' 'natural' 'thick'
+
   AvatarModel({
     this.bodyType = "M",
     this.skinTone = "light",
@@ -21,7 +28,13 @@ class AvatarModel {
     this.glasses = 'none',
     this.facialHair = 'none',
     this.faceShape = 'oval',
+    this.face = 1,
+    this.earrings = 'none',
+    this.makeup = 'none',
+    this.brows = 'natural',
   });
+
+  static const faceCount = 6;
 
   /// A new user's hair (no saved avatar yet).
   static const defaultHair = 'short';
@@ -36,15 +49,20 @@ class AvatarModel {
   factory AvatarModel.fromMap(Map<String, dynamic>? map) => AvatarModel(
     bodyType: map?['body'] ?? 'M',
     skinTone: map?['skin'] ?? 'light',
-    hairStyle: map == null
-        ? defaultHair
-        : (map['hair'] ?? savedHairFallback),
+    hairStyle: map == null ? defaultHair : (map['hair'] ?? savedHairFallback),
     hairColor: map?['hairColor'] ?? 'natural',
     outfit: map?['outfit'] ?? 'sweater',
     outfitColor: map?['outfitColor'] ?? 'sage',
     glasses: map?['glasses'] ?? 'none',
     facialHair: map?['facialHair'] ?? 'none',
     faceShape: map?['faceShape'] ?? 'oval',
+    face: switch (map?['face']) {
+      final int n when n >= 1 && n <= faceCount => n,
+      _ => 1,
+    },
+    earrings: map?['earrings'] ?? 'none',
+    makeup: map?['makeup'] ?? 'none',
+    brows: map?['brows'] ?? 'natural',
   );
 
   Map<String, dynamic> toMap() => {
@@ -57,6 +75,12 @@ class AvatarModel {
     'glasses': glasses,
     'facialHair': facialHair,
     'faceShape': faceShape,
+    // Newer choices are only written once made, so an older save stays
+    // exactly as it was.
+    if (face != 1) 'face': face,
+    if (earrings != 'none') 'earrings': earrings,
+    if (makeup != 'none') 'makeup': makeup,
+    if (brows != 'natural') 'brows': brows,
   };
 
   String get bodyAsset => bodyType == "F"

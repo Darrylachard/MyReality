@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File, Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
@@ -11,6 +12,7 @@ import 'avatar_model.dart';
 import '../prototype/graphics_info.dart';
 import 'avatar_still.dart';
 import 'avatar_still_layers.dart';
+import 'avatar_skin.dart';
 import 'motions.dart';
 
 export 'motions.dart' show CharacterMotion, Motions, RootPath;
@@ -53,6 +55,13 @@ abstract class Avatar3dStage extends ChangeNotifier {
   }) {}
 }
 
+/// Turns [v] from the studio, whose camera looks along +z, to a camera looking
+/// along [look]. Only around the vertical: up stays up.
+vm.Vector3 turnToCamera(vm.Vector3 v, vm.Vector3 look) {
+  final l = vm.Vector3(look.x, 0, look.z)..normalize();
+  return vm.Vector3(v.x * l.z + v.z * l.x, v.y, v.z * l.z - v.x * l.x);
+}
+
 /// The user's character in 3D (flutter_scene), styled from [avatar].
 ///
 /// Any 3D failure (no Flutter GPU, a model that won't load, an engine error)
@@ -67,6 +76,7 @@ class Avatar3dView extends StatefulWidget {
     required this.height,
     this.framing = Avatar3dFraming.fullBody,
     this.draggable = false,
+    this.closeUp = false,
     this.idleTurn = false,
     this.maxFrameRate,
     this.fallback,
@@ -82,6 +92,10 @@ class Avatar3dView extends StatefulWidget {
 
   /// Drag turns the character, a pinch zooms in (the editor).
   final bool draggable;
+
+  /// Moves in on the face ([Avatar3dFraming.bust] only): the editor shows
+  /// the part being changed.
+  final bool closeUp;
 
   /// Slow left-right turn while idle (Home). Off with reduced motion.
   final bool idleTurn;
@@ -129,7 +143,14 @@ class Avatar3dView extends StatefulWidget {
   /// what a phone without Flutter GPU sees (session 14).
   static bool get disabled =>
       debugDisable3d ||
-      (!kReleaseMode && const bool.fromEnvironment('MR_FORCE_2D'));
+      (!kReleaseMode &&
+          (const bool.fromEnvironment('MR_FORCE_2D') || _flatFile));
+
+  /// Debug builds only: an `mr_2d` file next to `mr_fixture` does the same
+  /// without a rebuild.
+  static final bool _flatFile =
+      Platform.isAndroid &&
+      File('/data/user/0/com.darryl.myreality/app_flutter/mr_2d').existsSync();
 
   @override
   State<Avatar3dView> createState() => _Avatar3dViewState();
@@ -158,21 +179,16 @@ class _Character {
   /// front would triple the load time.
   final lazy = <String, Future<Node>>{};
 
-  /// Body, brow and lash meshes that carry the face-shape morph.
-  final morphed = <(Node, int)>[];
-  double jaw = 0;
+  /// Every face, brow and jaw morph on the body, brows, lashes and eyes.
+  final morphs = <String, List<(Node, int)>>{};
+  final morphWeights = <String, double>{};
 }
 
 /// Always-loaded parts, matching `assets/avatar3d/<character>/<character>_<part>.glb`.
-/// (The plain T-shirt, `<character>_top.glb`, is no longer shown: every
-/// editor outfit now has its own 3D top.)
 const _baseParts = ['body', 'pants', 'shoes'];
 
-/// Skin textures are shared by every view; loaded once per path.
-final _skinTextures = <String, Future<Texture2D>>{};
-
-/// Hair strands, shared by every hairstyle of every character.
-Future<Texture2D>? _hairTexture;
+/// The hair pictures, shared by every hairstyle of every character.
+final _hairTextures = <String, Future<Texture2D>>{};
 
 /// The ground-shadow texture, shared by every view.
 Future<Texture2D>? _groundShadow;
@@ -220,12 +236,15 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   _Character? _shown;
   String? _shownKey;
   Texture2D? _skin;
-  String? _skinPath;
+  String? _skinKey;
+  int _loadId = 0;
   double _dragYaw = 0;
 
   /// Pinch zoom, 1 (the framing as it is) to [_maxZoom].
-  double _zoom = 1, _zoomFrom = 1;
+  late double _zoom = _startZoom;
+  double _zoomFrom = 1;
   static const _maxZoom = 2.5;
+  double get _startZoom => widget.closeUp ? 1.55 : 1;
   double _time = 0;
   late Avatar3dLook _look = Avatar3dLook.of(widget.avatar);
 
@@ -252,13 +271,16 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   }
 
   void _stageChanged() {
+    _aimLights();
     if (mounted) setState(() {});
   }
 
   @override
   void didUpdateWidget(Avatar3dView old) {
     super.didUpdateWidget(old);
-    if (old.framing != widget.framing) _zoom = 1;
+    if (old.framing != widget.framing || old.closeUp != widget.closeUp) {
+      _zoom = _startZoom;
+    }
     final look = Avatar3dLook.of(widget.avatar);
     if (look != _look) {
       _look = look;
@@ -289,7 +311,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   /// up the inside of the mouth.
   void _light(Scene scene) {
     scene.directionalLight = DirectionalLight(
-      direction: vm.Vector3(0.75, -0.65, 0.6),
+      direction: _keyDirection,
       color: vm.Vector3(1.0, 0.95, 0.9),
       intensity: _Lighting.key,
     );
@@ -312,21 +334,21 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       ),
     ]) {
       if (intensity <= 0) continue;
-      scene.add(
-        Node(name: 'light.$name')
-          ..position = position
-          ..addComponent(
-            PointLightComponent(
-              PointLight(
-                color: color,
-                intensity: intensity,
-                falloffExponent: 0,
-                radius: 0.6,
-                channelMask: channels,
-              ),
+      final light = Node(name: 'light.$name')
+        ..position = position
+        ..addComponent(
+          PointLightComponent(
+            PointLight(
+              color: color,
+              intensity: intensity,
+              falloffExponent: 0,
+              radius: 0.6,
+              channelMask: channels,
             ),
           ),
-      );
+        );
+      _sideLights.add((light, position));
+      scene.add(light);
     }
     scene.environmentIntensity = _Lighting.ambient;
     // A stage brings its own environment and shadows.
@@ -334,6 +356,28 @@ class _Avatar3dViewState extends State<Avatar3dView> {
     if (_Lighting.studioEnvironment) unawaited(_useStudioEnvironment(scene));
     if (widget.framing == Avatar3dFraming.fullBody && _Lighting.groundShadow) {
       unawaited(_addGroundShadow(scene));
+    }
+  }
+
+  static final _keyDirection = vm.Vector3(0.75, -0.65, 0.6);
+
+  /// Fill and rim, with their places in the studio.
+  final _sideLights = <(Node, vm.Vector3)>[];
+
+  /// The studio's camera looks along +z. A set's camera can look any way, so
+  /// the lights turn with it: the face is lit from the viewer's side and the
+  /// skin looks the same at home as in the editor.
+  void _aimLights() {
+    final scene = _scene;
+    final camera = widget.stage?.camera;
+    if (scene == null || camera is! PerspectiveCamera) return;
+    final look = camera.target - camera.position;
+    vm.Vector3 turn(vm.Vector3 v) => turnToCamera(v, look);
+    scene.directionalLight?.direction = turn(_keyDirection);
+    final centre = vm.Vector3(camera.target.x, 0, camera.target.z);
+    for (final (light, place) in _sideLights) {
+      // Further off than in the studio: the character walks around in here.
+      light.position = centre + turn(place) * 3;
     }
   }
 
@@ -426,8 +470,9 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       debugPrint('Avatar3dView: motions unavailable. $e');
     }
     for (final n in parts['body']!.meshNodes) {
-      final i = n.morphTargetNames.indexOf(Avatar3dLook.jawMorph);
-      if (i >= 0) c.morphed.add((n, i));
+      for (final (i, name) in n.morphTargetNames.indexed) {
+        (c.morphs[name] ??= []).add((n, i));
+      }
     }
     return c;
   }
@@ -517,18 +562,17 @@ class _Avatar3dViewState extends State<Avatar3dView> {
         'assets/avatar3d/${c.key}/${c.key}_$part.glb',
       );
       if (part.startsWith('hair_')) {
-        final strands = Avatar3dLook.sharesHairTexture(part)
-            ? await (_hairTexture ??= Texture2D.fromAsset(
-                Avatar3dLook.hairTexture,
-              ))
-            : null;
+        final picture = Avatar3dLook.hairTextureFor(part);
+        final strands = await (_hairTextures[picture] ??= Texture2D.fromAsset(
+          picture,
+        ));
         for (final n in node.meshNodes) {
           for (final p in n.mesh!.primitives) {
             // Hair sits a few millimetres off the scalp; on phones the depth
             // buffer can let the scalp win and show bald patches. Two depth
             // layers toward the camera settle the tie in the hair's favour.
             final m = p.material..depthLayer = 2;
-            if (strands != null && m is PhysicallyBasedMaterial) {
+            if (m is PhysicallyBasedMaterial) {
               m.baseColorTexture = strands;
             }
           }
@@ -555,10 +599,15 @@ class _Avatar3dViewState extends State<Avatar3dView> {
   /// Loads (or reuses) the character, hair and skin for [_look], then shows them.
   Future<void> _load() async {
     final look = _look;
+    // Only the newest load may touch the scene.
+    final id = ++_loadId;
     final watch = Stopwatch()..start();
     try {
       final stage = widget.stage;
-      if (stage != null && _shown == null) await stage.attach(_scene!);
+      if (stage != null && _shown == null) {
+        await stage.attach(_scene!);
+        _aimLights();
+      }
       final character = await (_characters[look.character] ??= _loadCharacter(
         look.character,
       ));
@@ -566,19 +615,19 @@ class _Avatar3dViewState extends State<Avatar3dView> {
         if (look.hair != null) _loadPart(character, 'hair_${look.hair}'),
         _loadPart(character, 'top_${look.outfit}'),
         if (look.glasses) _loadPart(character, 'glasses'),
+        if (look.earrings case final e?) _loadPart(character, 'earrings_$e'),
       ]);
-      final skin = await (_skinTextures[look.skinAsset] ??= Texture2D.fromAsset(
-        look.skinAsset,
-      ));
-      if (!mounted || look != _look) return;
+      final skin = await AvatarSkins.load(look);
+      if (!mounted || id != _loadId) return;
       final scene = _scene!;
       if (_shownKey != look.character) {
+        await _warmUp(character);
+        if (!mounted || id != _loadId) return;
+        // The old one stays on screen until the new one is ready.
         final old = _shown;
         if (old != null && scene.root.children.contains(old.root)) {
           scene.remove(old.root);
         }
-        await _warmUp(character);
-        if (!mounted || look != _look) return;
         scene.add(character.root);
         for (final clip in character.clips) {
           clip.seek(0);
@@ -587,7 +636,7 @@ class _Avatar3dViewState extends State<Avatar3dView> {
         _shownKey = look.character;
       }
       _skin = skin;
-      _skinPath = look.skinAsset;
+      _skinKey = look.skinKey;
       _applyLook();
       _applyMotion();
       if (!kReleaseMode) {
@@ -600,9 +649,8 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       setState(() {});
     } catch (e, st) {
       _characters.remove(look.character);
-      _skinTextures.remove(look.skinAsset);
-      _hairTexture = null;
-      if (!mounted) return;
+      _hairTextures.clear();
+      if (!mounted || id != _loadId) return;
       setState(() => _fail(e, st));
     }
   }
@@ -650,20 +698,30 @@ class _Avatar3dViewState extends State<Avatar3dView> {
       c.parts['top_$o']?.visible = _look.outfit == o;
     }
     c.parts['glasses']?.visible = _look.glasses;
+    for (final e in Avatar3dLook.earringStyles) {
+      c.parts['earrings_$e']?.visible = _look.earrings == e;
+    }
     final hair = c.parts['hair_${_look.hair}'];
     if (hair != null) _tint(hair, _look.hairColor);
     final top = c.parts['top_${_look.outfit}'];
     if (top != null) _tint(top, _look.topColor);
-    if (c.jaw != _look.jaw) {
-      // Morph weights are per node instance (not shared like materials).
-      for (final (node, i) in c.morphed) {
-        node.setMorphWeight(i, _look.jaw);
+    // Morph weights are per node instance (not shared like materials).
+    void morph(String name, double weight) {
+      if (c.morphWeights[name] == weight) return;
+      for (final (node, i) in c.morphs[name] ?? const <(Node, int)>[]) {
+        node.setMorphWeight(i, weight);
       }
-      c.jaw = _look.jaw;
+      c.morphWeights[name] = weight;
+    }
+
+    morph(Avatar3dLook.jawMorph, _look.jaw);
+    morph(Avatar3dLook.browMorph, _look.brows);
+    for (var f = 2; f <= AvatarModel.faceCount; f++) {
+      morph(Avatar3dLook.faceMorph(f), _look.face == f ? 1 : 0);
     }
     final skin = _skin;
     final body = c.body;
-    if (skin != null && body != null && _skinPath == _look.skinAsset) {
+    if (skin != null && body != null && _skinKey == _look.skinKey) {
       for (final p in body.mesh!.primitives) {
         final m = p.material;
         if (m is PhysicallyBasedMaterial &&

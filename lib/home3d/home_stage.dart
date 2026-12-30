@@ -424,7 +424,7 @@ class HomeStage extends Avatar3dStage {
   /// Any failure keeps Mom's own skin.
   Future<void> _matchMomSkin(Node mom) async {
     final tone = momSkin;
-    if (tone == null || tone == 'deep') return;
+    if (tone == null) return;
     try {
       final skin = await Texture2D.fromAsset(
         'assets/avatar3d/female/skin_$tone.jpg',

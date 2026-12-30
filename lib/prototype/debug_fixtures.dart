@@ -65,6 +65,17 @@ DebugFixture? _fixture(String name) {
       return f;
     }
   }
+  // as_<key-value.key-value>_<fixture>: the same fixture with those avatar
+  // choices, as saved (as_body-F.skin-dark.face-3_shop), for checking looks.
+  if (RegExp(r'^as_([^_]+)_(.+)$').firstMatch(name) case final m?) {
+    final f = debugFixture(m.group(2)!);
+    f?.story.avatar = AvatarModel.fromMap({
+      ...?f.story.avatar,
+      for (final p in m.group(1)!.split('.'))
+        if (p.split('-') case [final k, final v]) k: int.tryParse(v) ?? v,
+    }).toMap();
+    return f;
+  }
   // at_<home id>_<fixture>: the same fixture in that home (session 14:
   // trips and Mom's place checked without a rebuild).
   for (final h in Homes.all) {
