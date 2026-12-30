@@ -36,7 +36,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
   late final AvatarModel avatar = AvatarModel.fromMap(widget.initial?.toMap());
   static const ink = RealityTheme.text;
   static const skins = <String, (String, Color)>{
-    'light': ('Light', Color(0xffe6c8b5)),
+    'light': ('Light', Color(0xffd8ad95)),
     'tan': ('Tan', Color(0xffc69b72)),
     'brown': ('Brown', Color(0xff966543)),
     'dark': ('Deep', Color(0xff593b2d)),

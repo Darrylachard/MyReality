@@ -179,6 +179,31 @@ void main() {
       }
     });
 
+    test('the shade hair throws is skin-warm on every hair colour', () {
+      for (final body in ['M', 'F']) {
+        for (final framing in StillFraming.values) {
+          for (final hair in StillLayers.hairFor.keys) {
+            final layers = StillLayers.of(
+              AvatarModel(bodyType: body, hairStyle: hair, hairColor: 'silver'),
+              framing,
+            );
+            int at(String part) => layers.indexWhere(
+              (l) => l.asset.contains('/${framing.name}_${part}_'),
+            );
+            final why = '$body $framing $hair';
+            if (hair == 'no_hair') {
+              expect(at('hairshade'), -1, reason: why);
+              continue;
+            }
+            // Over the face and top, under the hair, never tinted.
+            expect(at('hairshade'), greaterThan(at('top')), reason: why);
+            expect(at('hairshade'), lessThan(at('hair')), reason: why);
+            expect(layers[at('hairshade')].filter, isNull, reason: why);
+          }
+        }
+      }
+    });
+
     test('hair colours differ; the picture itself stays the same', () {
       final a = StillLayers.of(AvatarModel(hairColor: 'black'), .bust);
       final b = StillLayers.of(AvatarModel(hairColor: 'honey'), .bust);

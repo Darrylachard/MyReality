@@ -133,12 +133,13 @@ abstract final class StillLayers {
     final skin = skinFor[a.skinTone] ?? 'light';
     final jaw = a.faceShape == 'defined' ? 'd' : '';
     final styles = hairFor[a.hairStyle] ?? hairFor['short']!;
-    StillLayer? anyHair(String part) =>
-        first([for (final h in styles) '${part}_$h'], hair);
+    List<String> hairParts(String part) => [
+      for (final h in styles) '${part}_$h',
+    ];
     return [
       // A thin rim of the hair behind the head, so no background shows
       // through where the soft edges of face and hair meet.
-      ?anyHair('hairback'),
+      ?first(hairParts('hairback'), hair),
       ?find('body_$skin'),
       ?find('head${a.face}${jaw}_$skin'),
       ?first(['brows${a.face}_${a.brows}', 'brows${a.face}_natural']),
@@ -149,9 +150,12 @@ abstract final class StillLayers {
       ?first(['top_${a.outfit}', 'top_sweater'], clothShade(cloth)),
       // The shirt in the opening of a hoodie or jacket, cut to fit it.
       ?find('under_${a.outfit}'),
+      // The shade the hair throws keeps its own warm colour on every hair
+      // colour, so it is a picture of its own.
+      ?first(hairParts('hairshade')),
       // Under the hair: long styles cover the ears.
       if (a.earrings != 'none') ?find('earrings_${a.earrings}'),
-      ?anyHair('hair'),
+      ?first(hairParts('hair'), hair),
       if (a.glasses != 'none') ?find('glasses'),
     ];
   }
