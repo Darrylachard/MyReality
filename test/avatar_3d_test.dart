@@ -63,7 +63,7 @@ void main() {
       // Hoodie, glasses and face shape now all have a 3D version.
       expect(look.outfit, 'hoodie');
       expect(look.glasses, isTrue);
-      expect(look.jaw, 1);
+      expect(look.jaw, Avatar3dLook.definedJaw['female']);
       expect(look.stubble, isFalse);
       expect(Avatar3dLook.missingIn3d(model), isEmpty);
     });
@@ -96,7 +96,7 @@ void main() {
         ),
       );
       expect(detailed.glasses, isTrue);
-      expect(detailed.jaw, 1);
+      expect(detailed.jaw, Avatar3dLook.definedJaw['male']);
       // Stubble is painted over the same skin, not a second skin.
       expect(detailed.skinAsset, 'assets/avatar3d/male/skin_deep.jpg');
       expect(detailed.skinOverlays.single.$1, contains('stubble'));

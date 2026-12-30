@@ -49,7 +49,8 @@ class Avatar3dLook {
   /// Short beard shadow, painted onto the skin ([skinOverlays]).
   final bool stubble;
 
-  /// Weight of the body's `jaw_defined` shape key: 0 soft oval, 1 defined jaw.
+  /// Weight of the body's `jaw_defined` shape key: 0 soft oval, else
+  /// [definedJaw].
   final double jaw;
 
   /// Ready-made face: 1 is the body as modelled, others a [faceMorph].
@@ -76,6 +77,10 @@ class Avatar3dLook {
 
   /// Name of the face-shape morph target on the body, brows and lashes.
   static const jawMorph = 'jaw_defined';
+
+  /// The whole shape key is a caricature. The stills use the same strength
+  /// (render_layers.py).
+  static const definedJaw = {'male': .5, 'female': .35};
   static const browMorph = 'brow_thick';
   static String faceMorph(int face) => 'face_$face';
 
@@ -138,7 +143,9 @@ class Avatar3dLook {
     outfit: outfits.contains(a.outfit) ? a.outfit : 'sweater',
     glasses: a.glasses != 'none',
     stubble: a.facialHair != 'none',
-    jaw: a.faceShape == 'defined' ? 1 : 0,
+    jaw: a.faceShape == 'defined'
+        ? definedJaw[a.bodyType == 'F' ? 'female' : 'male']!
+        : 0,
     face: a.face,
     brows: switch (a.brows) {
       'thin' => -1,
