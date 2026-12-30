@@ -1871,8 +1871,12 @@ class _PrototypePageState extends State<PrototypePage>
     final result = await Navigator.push<AvatarModel>(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            AvatarCreatorPage(initial: AvatarModel.fromMap(data.avatar)),
+        // No character yet: the editor starts a new one.
+        builder: (_) => AvatarCreatorPage(
+          initial: data.avatar == null
+              ? null
+              : AvatarModel.fromMap(data.avatar),
+        ),
       ),
     );
     if (result == null || !mounted) return;

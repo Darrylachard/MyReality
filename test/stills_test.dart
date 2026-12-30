@@ -98,6 +98,11 @@ void main() {
                   isTrue,
                   reason: why,
                 );
+                expect(
+                  has('head1_${StillLayers.skinFor[skin]}'),
+                  isTrue,
+                  reason: why,
+                );
                 expect(has('top_'), isTrue, reason: why);
                 // The real thing, not the nearest look. (The old tee has
                 // always shown the sweater.)
@@ -119,6 +124,53 @@ void main() {
                 expect(has('glasses') && has('stubble'), isTrue, reason: why);
                 if (framing == StillFraming.full) {
                   expect(has('pants') && has('shoes'), isTrue, reason: why);
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    test('every face, brow, earring and makeup has its own picture', () {
+      for (final body in ['M', 'F']) {
+        for (final framing in StillFraming.values) {
+          for (var face = 1; face <= AvatarModel.faceCount; face++) {
+            for (final skin in StillLayers.skinFor.keys) {
+              for (final shape in ['oval', 'defined']) {
+                for (final (brows, makeup, earrings) in [
+                  ('thin', 'natural', 'studs'),
+                  ('natural', 'none', 'none'),
+                  ('thick', 'evening', 'hoops'),
+                ]) {
+                  final names = [
+                    for (final l in StillLayers.of(
+                      AvatarModel(
+                        bodyType: body,
+                        skinTone: skin,
+                        face: face,
+                        faceShape: shape,
+                        brows: brows,
+                        makeup: makeup,
+                        earrings: earrings,
+                        facialHair: 'stubble',
+                      ),
+                      framing,
+                    ))
+                      l.asset.split('/').last,
+                  ];
+                  final f = framing.name;
+                  final d = shape == 'defined' ? 'd' : '';
+                  expect(
+                    names,
+                    containsAll([
+                      '${f}_head$face${d}_${StillLayers.skinFor[skin]}.webp',
+                      '${f}_brows${face}_$brows.webp',
+                      '${f}_stubble$face.webp',
+                      if (makeup != 'none') '${f}_makeup${face}_$makeup.webp',
+                      if (earrings != 'none') '${f}_earrings_$earrings.webp',
+                    ]),
+                  );
                 }
               }
             }

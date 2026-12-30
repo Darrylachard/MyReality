@@ -5,6 +5,7 @@ import 'package:hive/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projects/design/reality_theme.dart';
 import 'package:projects/prototype/activities.dart';
+import 'package:projects/prototype/homes.dart';
 import 'package:projects/prototype/plan_views.dart';
 import 'package:projects/prototype/prototype_page.dart';
 import 'package:projects/prototype/story_repository.dart';
@@ -295,5 +296,30 @@ void main() {
     await tester.pump();
     expect(chip('45').selected, isTrue);
     expect(chip('other').selected, isFalse);
+  });
+
+  testWidgets('a new person gets the tone of the face they pick', (
+    tester,
+  ) async {
+    await open(tester);
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byKey(const ValueKey('introSkip')));
+    await tap(find.byKey(const ValueKey('start:${Homes.momsPlace}')));
+    await tap(find.byKey(const ValueKey('introNext')));
+    await tap(find.byKey(const ValueKey('intro:coding')));
+    await tap(find.byKey(const ValueKey('introNext')));
+    expect(find.text('Create your character'), findsOneWidget);
+    await tap(find.text('Face & skin'));
+    await tap(find.bySemanticsLabel('Face 3'));
+    await tap(find.text('Save appearance'));
+    expect(saved().avatar?['face'], 3);
+    expect(saved().avatar?['skin'], 'brown');
+    await tester.pumpWidget(const SizedBox());
   });
 }

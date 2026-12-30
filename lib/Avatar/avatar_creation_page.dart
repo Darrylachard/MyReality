@@ -16,19 +16,27 @@ class AvatarCreatorPage extends StatefulWidget {
   State<AvatarCreatorPage> createState() => _AvatarCreatorPageState();
 }
 
+/// What the preview shows: the face up close, head and shoulders, or everything.
+enum _View { close, bust, full }
+
 class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
   int category = 0;
 
-  /// Head and shoulders, or head to feet. Clothing opens on the full body,
-  /// every other tab on the face; the switch in the preview overrides it.
-  bool face = true;
+  /// Clothing opens on the full body, every other tab on head and shoulders.
+  /// Picking something shows the part it changes; the switch in the preview
+  /// overrides it.
+  _View view = _View.bust;
+  bool get face => view != _View.full;
 
   /// A hairstyle picked here is a choice; the starting one is only a default.
   bool pickedHair = false;
+
+  /// A ready-made face brings its own skin tone, unless one was chosen.
+  late bool pickedSkin = widget.initial != null;
   late final AvatarModel avatar = AvatarModel.fromMap(widget.initial?.toMap());
   static const ink = RealityTheme.text;
   static const skins = <String, (String, Color)>{
-    'light': ('Light', Color(0xffefd4c2)),
+    'light': ('Light', Color(0xffe6c8b5)),
     'tan': ('Tan', Color(0xffc69b72)),
     'brown': ('Brown', Color(0xff966543)),
     'dark': ('Deep', Color(0xff593b2d)),
@@ -48,12 +56,36 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
   };
   static const hairStyles = {
     'buzz': 'Buzz cut',
+    'fade': 'Short fade',
     'short': 'Side swept',
     'curly': 'Curls',
     'dreads': 'Locs',
+    'bob': 'Bob',
+    'shoulder': 'Shoulder length',
     'long': 'Long',
     'ponytail': 'Ponytail',
     'no_hair': 'Shaved',
+  };
+  static const earringNames = {
+    'none': 'None',
+    'studs': 'Studs',
+    'hoops': 'Hoops',
+  };
+  static const makeupNames = {
+    'none': 'None',
+    'natural': 'Natural',
+    'evening': 'Evening',
+  };
+  static const browNames = {
+    'thin': 'Thin',
+    'natural': 'Natural',
+    'thick': 'Thick',
+  };
+
+  /// The skin tone each ready-made face comes with.
+  static const faceSkins = {
+    'M': ['dark', 'light', 'brown', 'tan', 'tan', 'light'],
+    'F': ['light', 'light', 'brown', 'tan', 'tan', 'dark'],
   };
   static const _hairLabelStyle = TextStyle(
     fontWeight: FontWeight.w600,
@@ -189,12 +221,17 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
               height: box.maxHeight,
               draggable: true,
               framing: face ? Avatar3dFraming.bust : Avatar3dFraming.fullBody,
+              closeUp: view == _View.close,
               fallback: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: AvatarStill(
                   avatar: avatar,
                   framing: face ? StillFraming.bust : StillFraming.full,
-                  crop: face ? null : StillFraming.person(avatar),
+                  crop: switch (view) {
+                    _View.close => StillFraming.close,
+                    _View.bust => null,
+                    _View.full => StillFraming.person(avatar),
+                  },
                   breathe: true,
                 ),
               ),
@@ -225,14 +262,13 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
             color: RealityTheme.muted,
             selectedIcon: Icon(icon, color: RealityTheme.accent),
             icon: Icon(icon),
-            onPressed: () => setState(() => face = toFace),
+            onPressed: () =>
+                setState(() => view = toFace ? _View.bust : _View.full),
           ),
       ],
     ),
   );
 
-  /// Male / female, always visible under the preview. The only body control:
-  /// switching keeps every other choice (hair, colours, skin, outfit).
   /// Changes the body and nothing else, except hair still on the old body's
   /// default, which becomes the new body's.
   void _setBody(String body) => setState(() {
@@ -243,6 +279,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
     avatar.bodyType = body;
   });
 
+  /// Male / female, always visible under the preview. The only body control.
   Widget _bodySwitch() => SizedBox(
     width: double.infinity,
     child: SegmentedButton<String>(
@@ -278,7 +315,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
           children: [
             for (final entry in [
               'Hair',
-              'Skin & shape',
+              'Face & skin',
               'Clothing',
               'Details',
             ].asMap().entries)
@@ -289,7 +326,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
                   selected: category == entry.key,
                   onSelected: (_) => setState(() {
                     category = entry.key;
-                    face = entry.key != 2;
+                    view = entry.key == 2 ? _View.full : _View.bust;
                   }),
                 ),
               ),
@@ -308,7 +345,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
                 hairNames[h.key]!,
                 h.value,
                 avatar.hairColor == h.key,
-                () => setState(() => avatar.hairColor = h.key),
+                () => _pick(_View.bust, () => avatar.hairColor = h.key),
               ),
           ],
         ),
@@ -328,6 +365,14 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
         ),
       ],
       if (category == 1) ...[
+        _heading('Face', ''),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (var f = 1; f <= AvatarModel.faceCount; f++) _faceTile(f),
+          ],
+        ),
         _heading('Skin tone', ''),
         Wrap(
           spacing: 12,
@@ -338,7 +383,10 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
                 s.value.$1,
                 s.value.$2,
                 avatar.skinTone == s.key,
-                () => setState(() => avatar.skinTone = s.key),
+                () => _pick(_View.bust, () {
+                  avatar.skinTone = s.key;
+                  pickedSkin = true;
+                }),
               ),
           ],
         ),
@@ -350,10 +398,13 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
               ChoiceChip(
                 label: Text(f == 'oval' ? 'Soft oval' : 'Defined jaw'),
                 selected: avatar.faceShape == f,
-                onSelected: (_) => setState(() => avatar.faceShape = f),
+                onSelected: (_) =>
+                    _pick(_View.close, () => avatar.faceShape = f),
               ),
           ],
         ),
+        _heading('Eyebrows', ''),
+        _chips(browNames, avatar.brows, (v) => avatar.brows = v),
       ],
       if (category == 2) ...[
         _heading('Wardrobe', ''),
@@ -369,7 +420,8 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
               ChoiceChip(
                 label: Text(o.value),
                 selected: avatar.outfit == o.key,
-                onSelected: (_) => setState(() => avatar.outfit = o.key),
+                onSelected: (_) =>
+                    _pick(_View.full, () => avatar.outfit = o.key),
               ),
           ],
         ),
@@ -384,7 +436,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
                 fabricNames[c.key] ?? c.key,
                 c.value,
                 avatar.outfitColor == c.key,
-                () => setState(() => avatar.outfitColor = c.key),
+                () => _pick(_View.full, () => avatar.outfitColor = c.key),
               ),
           ],
         ),
@@ -395,18 +447,90 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
           title: const Text('Round glasses'),
           value: avatar.glasses == 'round',
           onChanged: (v) =>
-              setState(() => avatar.glasses = v ? 'round' : 'none'),
+              _pick(_View.close, () => avatar.glasses = v ? 'round' : 'none'),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Stubble'),
           value: avatar.facialHair == 'stubble',
-          onChanged: (v) =>
-              setState(() => avatar.facialHair = v ? 'stubble' : 'none'),
+          onChanged: (v) => _pick(
+            _View.close,
+            () => avatar.facialHair = v ? 'stubble' : 'none',
+          ),
         ),
+        _heading('Earrings', ''),
+        _chips(earringNames, avatar.earrings, (v) => avatar.earrings = v),
+        _heading('Makeup', ''),
+        _chips(makeupNames, avatar.makeup, (v) => avatar.makeup = v),
       ],
     ],
   );
+
+  /// Makes a choice and shows the part of the person it changes.
+  void _pick(_View part, VoidCallback change) => setState(() {
+    change();
+    view = part;
+  });
+
+  Widget _chips(
+    Map<String, String> names,
+    String value,
+    ValueChanged<String> pick,
+  ) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final n in names.entries)
+        ChoiceChip(
+          label: Text(n.value),
+          selected: value == n.key,
+          onSelected: (_) => _pick(_View.close, () => pick(n.key)),
+        ),
+    ],
+  );
+
+  /// One ready-made face, with this person's hair and clothes.
+  Widget _faceTile(int face) {
+    final selected = avatar.face == face;
+    final skin = pickedSkin || selected
+        ? avatar.skinTone
+        : faceSkins[avatar.bodyType == 'F' ? 'F' : 'M']![face - 1];
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Face $face',
+      child: SizedBox(
+        width: 96,
+        height: 96,
+        child: Material(
+          color: selected ? RealityTheme.elevated : RealityTheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              color: selected ? ink : RealityTheme.border,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _pick(_View.close, () {
+              avatar
+                ..face = face
+                ..skinTone = skin;
+            }),
+            child: AvatarStill(
+              avatar: AvatarModel.fromMap(avatar.toMap())
+                ..face = face
+                ..skinTone = skin,
+              framing: StillFraming.bust,
+              crop: StillFraming.close,
+              semantics: false,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _heading(String title, String subtitle) => Padding(
     padding: const EdgeInsets.only(top: 26, bottom: 12),
@@ -501,17 +625,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
 
   Widget _hairTile(String style, String label, double width) {
     final selected = avatar.hairStyle == style;
-    final preview = AvatarModel(
-      bodyType: avatar.bodyType,
-      skinTone: avatar.skinTone,
-      hairStyle: style,
-      hairColor: avatar.hairColor,
-      outfit: avatar.outfit,
-      outfitColor: avatar.outfitColor,
-      glasses: avatar.glasses,
-      facialHair: avatar.facialHair,
-      faceShape: avatar.faceShape,
-    );
+    final preview = AvatarModel.fromMap(avatar.toMap())..hairStyle = style;
     return Semantics(
       button: true,
       selected: selected,
@@ -529,7 +643,7 @@ class _AvatarCreatorPageState extends State<AvatarCreatorPage> {
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () => setState(() {
+            onTap: () => _pick(_View.bust, () {
               avatar.hairStyle = style;
               pickedHair = true;
             }),

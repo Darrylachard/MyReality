@@ -380,7 +380,7 @@ void main() {
                 axisDirectionToAxis(w.axisDirection) == Axis.vertical,
           )
           .first;
-      for (final tab in ['Hair', 'Skin & shape', 'Clothing', 'Details']) {
+      for (final tab in ['Hair', 'Face & skin', 'Clothing', 'Details']) {
         final chip = find.widgetWithText(ChoiceChip, tab);
         await tester.scrollUntilVisible(chip, -200, scrollable: editorScroll);
         await tester.ensureVisible(chip);

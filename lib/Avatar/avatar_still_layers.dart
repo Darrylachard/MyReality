@@ -28,6 +28,9 @@ enum StillFraming {
 
   /// In [bust]: hair and face only (the hairstyle tiles).
   static const face = Rect.fromLTWH(170, 95, 420, 420);
+
+  /// In [bust]: closer, for choices on the face itself.
+  static const close = Rect.fromLTWH(220, 160, 320, 362);
 }
 
 /// One picture of the stack: where it goes and how it is coloured.
@@ -77,12 +80,15 @@ abstract final class StillLayers {
 
   /// Saved hairstyle -> the stills to try, nearest look first.
   static const hairFor = <String, List<String>>{
-    'buzz': ['buzz', 'fade', 'short'],
-    'short': ['short', 'fade'],
-    'curly': ['curly', 'short'],
-    'dreads': ['locs', 'curly', 'long', 'short'],
-    'long': ['long', 'shoulder', 'short'],
-    'ponytail': ['ponytail', 'long', 'short'],
+    'buzz': ['buzz'],
+    'fade': ['fade'],
+    'short': ['short'],
+    'curly': ['curly'],
+    'dreads': ['locs'],
+    'bob': ['bob'],
+    'shoulder': ['shoulder'],
+    'long': ['long'],
+    'ponytail': ['ponytail'],
     'no_hair': [],
   };
 
@@ -124,6 +130,8 @@ abstract final class StillLayers {
         PortraitPainter.clothes[a.outfitColor] ??
         PortraitPainter.clothes['sage']!;
     final hair = hairShades[a.hairColor] ?? hairShades['natural']!;
+    final skin = skinFor[a.skinTone] ?? 'light';
+    final jaw = a.faceShape == 'defined' ? 'd' : '';
     final styles = hairFor[a.hairStyle] ?? hairFor['short']!;
     StillLayer? anyHair(String part) =>
         first([for (final h in styles) '${part}_$h'], hair);
@@ -131,13 +139,18 @@ abstract final class StillLayers {
       // A thin rim of the hair behind the head, so no background shows
       // through where the soft edges of face and hair meet.
       ?anyHair('hairback'),
-      ?find('body_${skinFor[a.skinTone] ?? 'light'}'),
-      if (a.facialHair != 'none') ?find('stubble', hair),
+      ?find('body_$skin'),
+      ?find('head${a.face}${jaw}_$skin'),
+      ?first(['brows${a.face}_${a.brows}', 'brows${a.face}_natural']),
+      if (a.makeup != 'none') ?find('makeup${a.face}_${a.makeup}'),
+      if (a.facialHair != 'none') ?find('stubble${a.face}', hair),
       ?find('shoes'),
       ?find('pants'),
       ?first(['top_${a.outfit}', 'top_sweater'], clothShade(cloth)),
       // The shirt in the opening of a hoodie or jacket, cut to fit it.
       ?find('under_${a.outfit}'),
+      // Under the hair: long styles cover the ears.
+      if (a.earrings != 'none') ?find('earrings_${a.earrings}'),
       ?anyHair('hair'),
       if (a.glasses != 'none') ?find('glasses'),
     ];

@@ -184,7 +184,7 @@ class StillPainter extends CustomPainter {
 /// Decoded layers, shared by every picture on screen; the least recently
 /// used ones are let go.
 abstract final class StillImages {
-  static const _keep = 40;
+  static const _keep = 64;
   static final _cache = <String, Future<ui.Image?>>{}; // insertion ordered
 
   /// Null when the picture can't be read: that layer is left out.

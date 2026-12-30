@@ -70,7 +70,7 @@ void main() {
 
   Future<AvatarModel?> openAndSave(
     WidgetTester tester,
-    AvatarModel original,
+    AvatarModel? original,
     Future<void> Function() edit,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -108,7 +108,7 @@ void main() {
     tester,
   ) async {
     await openAndSave(tester, AvatarModel(), () async {
-      for (final tab in ['Hair', 'Skin & shape', 'Clothing', 'Details']) {
+      for (final tab in ['Hair', 'Face & skin', 'Clothing', 'Details']) {
         final chip = find.widgetWithText(ChoiceChip, tab);
         await tester.ensureVisible(chip);
         await tester.pumpAndSettle();
@@ -174,6 +174,73 @@ void main() {
       await tap('Female');
     });
     expect(picked!.hairStyle, 'short');
+  });
+
+  testWidgets('a ready-made face brings its tone, unless one was picked', (
+    tester,
+  ) async {
+    Future<void> tap(Finder f) async {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    final face3 = find.bySemanticsLabel('Face 3');
+    final saved = await openAndSave(tester, AvatarModel(), () async {
+      await tap(find.text('Face & skin'));
+      expect(find.bySemanticsLabel(RegExp(r'^Face \d$')), findsNWidgets(6));
+      await tap(face3);
+    });
+    // Someone who already has a character keeps their own tone.
+    expect(saved!.face, 3);
+    expect(saved.skinTone, 'light');
+    // Someone new gets the face's own tone, until they pick one.
+    final fresh = await openAndSave(tester, null, () async {
+      await tap(find.text('Face & skin'));
+      await tap(face3);
+    });
+    expect(fresh!.skinTone, 'brown');
+    final picked = await openAndSave(tester, null, () async {
+      await tap(find.text('Face & skin'));
+      // The circle above the name is the button.
+      final tan = find.ancestor(
+        of: find.text('Tan'),
+        matching: find.byType(Column),
+      );
+      await tap(find.descendant(of: tan.first, matching: find.byType(InkWell)));
+      await tap(face3);
+    });
+    expect(picked!.face, 3);
+    expect(picked.skinTone, 'tan');
+  });
+
+  testWidgets('earrings, makeup and brows save on both bodies', (tester) async {
+    Future<void> tap(String label) async {
+      final f = find.widgetWithText(ChoiceChip, label);
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    for (final body in ['M', 'F']) {
+      final saved = await openAndSave(
+        tester,
+        AvatarModel(bodyType: body),
+        () async {
+          await tap('Face & skin');
+          await tap('Thick');
+          await tap('Details');
+          await tap('Hoops');
+          await tap('Evening');
+        },
+      );
+      expect(saved!.brows, 'thick', reason: body);
+      expect(saved.earrings, 'hoops', reason: body);
+      expect(saved.makeup, 'evening', reason: body);
+      expect(saved.bodyType, body);
+    }
   });
 
   testWidgets('an old female save opens as Female and stays Female', (
