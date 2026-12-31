@@ -9,7 +9,7 @@ import 'graphics_info.dart';
 
 /// The build friends test (session 14).
 class AppInfo {
-  static const version = '0.9.1';
+  static const version = '0.9.2';
   static const label = 'Friend test';
   static String get line => '$version · $label';
 }

@@ -14,7 +14,7 @@ void main() {
       device: 'Acme P7 · Android 15',
       error: 'Bad state',
     );
-    expect(note, contains('MyReality 0.9.1 · Friend test'));
+    expect(note, contains('MyReality 0.9.2 · Friend test'));
     expect(note, contains('Phone: Acme P7 · Android 15'));
     expect(note, contains('What happened:'));
     expect(note, contains('Bad state'));
